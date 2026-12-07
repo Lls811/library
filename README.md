@@ -1,5 +1,5 @@
-# library
-图书馆管理系统 - 五人分工任务书
+# Books Management System
+Books Management System - 五人分工任务书
 ================================
 
 一、团队协作总原则

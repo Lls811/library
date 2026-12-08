@@ -8,6 +8,10 @@
 #include "include/database/librarydatabase.h"
 #include "include/team3_users/userservice.h"
 #include "include/team3_users/workerservice.h"
+#include "include/team4_statistics/auditpage.h"
+#include "include/team4_statistics/informationservice.h"
+#include "include/team4_statistics/noticespage.h"
+#include "include/team4_statistics/statisticsservice.h"
 
 class QComboBox;
 class QLineEdit;
@@ -43,6 +47,7 @@ private:
     void buildLoginPage(); void buildMainPage();
     QWidget *booksPage(); QWidget *readersPage(); QWidget *workersPage(); QWidget *loansPage();
     void error(const QString &message);
+    void audit(const QString &action, const QString &detail = {});
     Book *selectedBook(); Reader *selectedReader(); Library::Worker *selectedWorker();
     Loan *selectedLoan();
     QString bookTitle(int id) const; QString readerName(int id) const;
@@ -67,6 +72,10 @@ private:
     int nextBookId = 1004; int nextReaderId = 4; int nextWorkerId = 10000;
     Library::Team3::UserService userService;
     Library::Team3::WorkerService workerService;
+    Library::Team4::StatisticsService statisticsService;
+    Library::Team4::InformationService informationService;
+    Library::Team4::NoticeService noticeService;
+    Library::Team4::AuditLogService auditLogService;
     ApplicationContext appContext;
     LibraryDatabase database;
 };

@@ -18,6 +18,10 @@
 #include <QVariant>
 #include <algorithm>
 #include "include/team3_users/accountsecurity.h"
+#include "include/team4_statistics/auditpage.h"
+#include "include/team4_statistics/noticespage.h"
+#include "include/team4_statistics/settingspage.h"
+#include "include/team4_statistics/statisticspage.h"
 
 namespace {
 
@@ -53,7 +57,8 @@ void setRow(QTableWidget *table, int row, const QStringList &values)
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
-    : QMainWindow(parent), userService(readers, workers), workerService(workers, readers)
+    : QMainWindow(parent), userService(readers, workers), workerService(workers, readers),
+      statisticsService(books, loans, readers, workers)
 {
     // 构造阶段只完成数据准备和登录页创建，主页面在登录成功后按需创建。
     resize(1100, 700);
@@ -206,6 +211,23 @@ void MainWindow::buildMainPage() {
     mainTabs->addTab(readersPage(), "读者管理");
     mainTabs->addTab(loansPage(), "借还管理");
     mainTabs->addTab(workersPage(), "馆员管理");
+    mainTabs->addTab(new Library::Team4::StatisticsPage(&statisticsService), "统计看板");
+    mainTabs->addTab(new Library::Team4::SettingsPage(&informationService), "系统设置");
+    mainTabs->addTab(new Library::Team4::NoticesPage(&noticeService), "公告管理");
+    mainTabs->addTab(new Library::Team4::AuditPage(&auditLogService), "操作日志");
+
+    // 切到统计/公告/日志页时自动刷新，保证看到最新数据。
+    connect(mainTabs, &QTabWidget::currentChanged, this, [this](int) {
+        if (auto *page = qobject_cast<Library::Team4::StatisticsPage *>(mainTabs->currentWidget())) {
+            page->refresh();
+        }
+        if (auto *page = qobject_cast<Library::Team4::NoticesPage *>(mainTabs->currentWidget())) {
+            page->refresh();
+        }
+        if (auto *page = qobject_cast<Library::Team4::AuditPage *>(mainTabs->currentWidget())) {
+            page->refresh();
+        }
+    });
     v->addWidget(mainTabs);
 
     pages->addWidget(p);
@@ -437,6 +459,7 @@ void MainWindow::login()
     }
 
     appContext.setSession(session);
+    audit(QStringLiteral("登录"), session.username);
 
     buildMainPage();
     userLabel->setText(QString("当前端：%1 | 用户：%2")
@@ -448,6 +471,10 @@ void MainWindow::login()
     mainTabs->setTabEnabled(1, session.canManageReaders());
     mainTabs->setTabEnabled(2, session.role != Library::WorkerRole::Statistician);
     mainTabs->setTabEnabled(3, session.canManageWorkers());
+    mainTabs->setTabEnabled(4, session.canViewStatistics());
+    mainTabs->setTabEnabled(5, session.canManageWorkers());
+    mainTabs->setTabEnabled(6, session.canManageWorkers());
+    mainTabs->setTabEnabled(7, session.canManageWorkers());
     const bool readerSession = session.role == Library::WorkerRole::Reader;
     for (auto *control : bookWriteControls) {
         control->setEnabled(session.canManageBooks());
@@ -461,6 +488,7 @@ void MainWindow::login()
 
 void MainWindow::logout()
 {
+    audit(QStringLiteral("退出登录"), appContext.session().username);
     appContext.logout();
     username->clear();
     password->clear();
@@ -699,6 +727,7 @@ void MainWindow::addBook()
 
     books.append({nextBookId++, title.trimmed(), author.trimmed(),
                   category.trimmed(), total, total});
+    audit(QStringLiteral("新增图书"), title.trimmed());
     saveData();
     refreshBooks();
 }
@@ -1005,6 +1034,7 @@ void MainWindow::borrowBook()
     loans.append({readerId, bookId, QDate::currentDate(),
                   QDate::currentDate().addDays(30), {}, false});
     --book->available;
+    audit(QStringLiteral("借书"), readerName(readerId) + " -> " + bookTitle(bookId));
     saveData();
     refreshBooks();
     refreshLoans();
@@ -1028,9 +1058,15 @@ void MainWindow::returnBook()
         }
     }
 
+    audit(QStringLiteral("还书"), readerName(loan->readerId) + " -> " + bookTitle(loan->bookId));
     saveData();
     refreshBooks();
     refreshLoans();
+}
+
+void MainWindow::audit(const QString &action, const QString &detail)
+{
+    auditLogService.record(appContext.session().displayName, action, detail);
 }
 
 QString MainWindow::bookTitle(int id) const

@@ -33,6 +33,17 @@ set(PROJECT_SOURCES
         include/team3_users/userservice.h
         include/team3_users/accountsecurity.h
         include/team4_statistics/statisticsservice.h
+        include/team4_statistics/informationservice.h
+        include/team4_statistics/statisticspage.h
+        include/team4_statistics/settingspage.h
+        include/team4_statistics/noticespage.h
+        include/team4_statistics/auditpage.h
+        src/team4_statistics/statisticsservice.cpp
+        src/team4_statistics/informationservice.cpp
+        src/team4_statistics/statisticspage.cpp
+        src/team4_statistics/settingspage.cpp
+        src/team4_statistics/noticespage.cpp
+        src/team4_statistics/auditpage.cpp
         src/librarydatabase.cpp
         src/team3_users/workerservice.cpp
         src/team3_users/userservice.cpp
@@ -118,4 +129,15 @@ if(BUILD_TESTING)
     )
     target_link_libraries(team3_users_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME team3_users_test COMMAND team3_users_test)
+
+    add_executable(team4_statistics_test
+        tests/team4_statistics/statistics_test.cpp
+        src/team4_statistics/statisticsservice.cpp
+    )
+    target_include_directories(team4_statistics_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(team4_statistics_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
+    add_test(NAME team4_statistics_test COMMAND team4_statistics_test)
 endif()

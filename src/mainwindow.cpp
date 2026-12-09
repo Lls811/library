@@ -1,0 +1,452 @@
+#include "mainwindow.h"
+#include "mainwindow_ui.h"
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QDate>
+#include <QFrame>
+#include <QGroupBox>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QMap>
+#include <QPushButton>
+#include <QStackedWidget>
+#include <QStatusBar>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <algorithm>
+#include "include/team4_statistics/auditpage.h"
+#include "include/team4_statistics/noticespage.h"
+#include "include/team4_statistics/settingspage.h"
+#include "include/team4_statistics/statisticspage.h"
+
+MainWindow::MainWindow(QWidget *parent)
+    : QMainWindow(parent), bookService(books, kinds), kindService(kinds, books),
+      userService(readers, workers), workerService(workers, readers),
+      statisticsService(books, loans, readers, workers)
+{
+    // 构造阶段只完成数据准备和登录页创建，主页面在登录成功后按需创建。
+    resize(1100, 700);
+    setWindowTitle("Books Management System");
+    loadData();
+    buildLoginPage();
+}
+
+void MainWindow::loadData()
+{
+    if (!database.open()) {
+        statusBar()->showMessage("数据库连接失败：" + database.lastError(), 30000);
+        return;
+    }
+    if (!database.load(books, readers, loans, kinds, nextBookId, nextReaderId)) {
+        statusBar()->showMessage("业务数据加载失败：" + database.lastError(), 10000);
+        return;
+    }
+    if (!database.loadUserAccounts(readers, workers, nextWorkerId)) {
+        statusBar()->showMessage("用户和馆员账号加载失败：" + database.lastError(), 10000);
+        return;
+    }
+    dataLoaded = true;
+    if (readers.isEmpty() && workers.isEmpty()) {
+        statusBar()->showMessage(
+            "数据库已连接，但没有可登录账号。请先执行 sql/library_mvp.sql 初始化数据。", 30000);
+    } else {
+        statusBar()->showMessage("已连接 MySQL，数据加载完成。", 5000);
+    }
+}
+
+void MainWindow::saveData()
+{
+    if (!database.isReady()) {
+        statusBar()->showMessage("数据库不可用，修改仅保存在当前运行中。", 8000);
+        return;
+    }
+    if (!database.save(books, readers, loans, kinds)
+        || !database.saveUserAccounts(readers, workers)) {
+        statusBar()->showMessage("数据保存失败：" + database.lastError(), 10000);
+    }
+}
+
+void MainWindow::buildLoginPage() {
+    pages = new QStackedWidget(this);
+    setCentralWidget(pages);
+    auto *p = new QWidget;
+    auto *v = new QVBoxLayout(p);
+    v->setContentsMargins(260, 100, 260, 100);
+    auto *title = new QLabel("Books Management System");
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet("font-size: 28px; font-weight: bold; color: #1f4e79;");
+    v->addWidget(title);
+
+    auto *box = new QGroupBox("登录");
+    auto *form = new QFormLayout(box);
+    username = new QLineEdit;
+    password = new QLineEdit;
+    password->setEchoMode(QLineEdit::Password);
+    username->setPlaceholderText("请输入数据库中的账号");
+    password->setPlaceholderText("请输入密码");
+    form->addRow("用户名", username);
+    form->addRow("密码", password);
+
+    auto *loginButton = MainWindowUi::createButton("登录");
+    form->addRow(loginButton);
+    v->addWidget(box);
+
+    v->addStretch();
+    pages->addWidget(p);
+    connect(loginButton, &QPushButton::clicked, this, &MainWindow::login);
+    connect(password, &QLineEdit::returnPressed, this, &MainWindow::login);
+}
+
+void MainWindow::buildMainPage() {
+    // 主界面只创建一次，重复登录时复用已有页面和数据表。
+    if (pages->count() > 1) return;
+
+    auto *p = new QWidget;
+    p->setObjectName(QStringLiteral("mainShell"));
+    auto *v = new QVBoxLayout(p);
+    v->setContentsMargins(18, 14, 18, 18);
+    v->setSpacing(14);
+    auto *top = new QHBoxLayout;
+    userLabel = new QLabel;
+    auto *changePassword = MainWindowUi::createButton("修改本人密码");
+    auto *logoutButton = MainWindowUi::createButton("退出登录");
+
+    auto *brand = new QLabel(QStringLiteral("图书馆"));
+    brand->setStyleSheet(QStringLiteral("font-size:20px;font-weight:700;color:#1F3A44;"));
+    top->addWidget(brand);
+    top->addStretch();
+    top->addWidget(userLabel);
+    top->addWidget(changePassword);
+    top->addWidget(logoutButton);
+    v->addLayout(top);
+
+    auto *body = new QHBoxLayout;
+    body->setSpacing(14);
+    navigation = new QListWidget;
+    navigation->setObjectName(QStringLiteral("sideNav"));
+    navigation->setFixedWidth(190);
+    navigation->setSpacing(4);
+    mainContent = new QStackedWidget;
+    mainContent->setObjectName(QStringLiteral("pageContent"));
+
+    auto addPage = [this](const QString &title, QWidget *page) {
+        navigation->addItem(title);
+        mainPages.append(page);
+        mainContent->addWidget(page);
+    };
+    addPage(QStringLiteral("首页"), dashboardPage());
+    catalogPage = new Library::Team1::BooksPage(books);
+    addPage(QStringLiteral("图书目录"), catalogPage);
+    bookManagementPage = new Library::Team1::BookPage(bookService, kindService);
+    addPage(QStringLiteral("图书管理"), bookManagementPage);
+    kindPage = new Library::Team1::KindPage(kindService);
+    addPage(QStringLiteral("分类管理"), kindPage);
+    addPage(QStringLiteral("借阅管理"), loansPage());
+    addPage(QStringLiteral("读者管理"), readersPage());
+    addPage(QStringLiteral("馆员管理"), workersPage());
+    addPage(QStringLiteral("统计看板"), new Library::Team4::StatisticsPage(&statisticsService));
+    addPage(QStringLiteral("系统设置"), new Library::Team4::SettingsPage(&informationService));
+    addPage(QStringLiteral("公告管理"), new Library::Team4::NoticesPage(&noticeService));
+    addPage(QStringLiteral("操作日志"), new Library::Team4::AuditPage(&auditLogService));
+
+    detailPage = new Library::Team1::BookDetailPage(books);
+    mainContent->addWidget(detailPage);
+
+    body->addWidget(navigation);
+    body->addWidget(mainContent, 1);
+    v->addLayout(body, 1);
+
+    setStyleSheet(QStringLiteral(
+        "QMainWindow,#mainShell{background:#F7F5F0;color:#24363B;}"
+        "QListWidget#sideNav,QStackedWidget#pageContent{background:#FFFFFF;"
+        "border:1px solid #E5E1D8;border-radius:12px;}"
+        "QListWidget#sideNav{padding:10px;}"
+        "QListWidget#sideNav::item{padding:12px 14px;border-radius:8px;}"
+        "QListWidget#sideNav::item:selected{background:#1F3A44;color:white;}"
+        "QLineEdit,QComboBox{min-height:34px;padding:2px 8px;border:1px solid #D9D5CC;"
+        "border-radius:8px;background:white;}"
+        "QPushButton{min-height:34px;padding:2px 12px;border:1px solid #D9D5CC;"
+        "border-radius:8px;background:white;color:#1F3A44;}"
+        "QPushButton:hover{background:#F0EDE6;}"
+        "QPushButton#primaryButton{background:#1F3A44;color:white;border:0;}"
+        "QTableWidget{background:white;border:1px solid #E5E1D8;gridline-color:#EEEAE3;}"
+        "QLabel#pageTitle,QLabel#bookTitle{font-size:24px;font-weight:700;color:#1F3A44;}"
+    ));
+
+    // 切到统计/公告/日志页时自动刷新，保证看到最新数据。
+    connect(mainContent, &QStackedWidget::currentChanged, this, [this](int) {
+        QWidget *current = mainContent->currentWidget();
+        if (current == mainPages.value(0)) {
+            refreshDashboard();
+        }
+        if (auto *page = qobject_cast<Library::Team4::StatisticsPage *>(current)) {
+            page->refresh();
+        }
+        if (auto *page = qobject_cast<Library::Team4::NoticesPage *>(current)) {
+            page->refresh();
+        }
+        if (auto *page = qobject_cast<Library::Team4::AuditPage *>(current)) {
+            page->refresh();
+        }
+    });
+    connect(navigation, &QListWidget::currentRowChanged, this, &MainWindow::showPage);
+    connect(catalogPage, &Library::Team1::BooksPage::bookSelected, this, [this](int bookId) {
+        if (!detailPage->showBook(bookId)) {
+            error(QStringLiteral("未找到该图书。"));
+            return;
+        }
+        mainContent->setCurrentWidget(detailPage);
+    });
+    bookManagementPage->setActiveLoanChecker([this](int bookId) {
+        return std::any_of(loans.cbegin(), loans.cend(), [bookId](const Loan &loan) {
+            return loan.bookId == bookId && !loan.returned;
+        });
+    });
+    bookManagementPage->setLoanHistoryChecker([this](int bookId) {
+        return std::any_of(loans.cbegin(), loans.cend(), [bookId](const Loan &loan) {
+            return loan.bookId == bookId;
+        });
+    });
+    connect(bookManagementPage, &Library::Team1::BookPage::booksChanged, this, [this] {
+        saveData();
+        refreshBooks();
+    });
+    connect(bookManagementPage, &Library::Team1::BookPage::statusMessage, this,
+            [this](const QString &message) { statusBar()->showMessage(message, 5000); });
+    connect(kindPage, &Library::Team1::KindPage::kindsChanged, this, [this] {
+        saveData();
+        bookManagementPage->refreshKinds();
+        refreshBooks();
+    });
+    connect(kindPage, &Library::Team1::KindPage::statusMessage, this,
+            [this](const QString &message) { statusBar()->showMessage(message, 5000); });
+    connect(detailPage, &Library::Team1::BookDetailPage::backRequested, this, [this] {
+        navigation->setCurrentRow(1);
+        mainContent->setCurrentWidget(catalogPage);
+    });
+    connect(detailPage, &Library::Team1::BookDetailPage::borrowRequested, this,
+            [this](int bookId) {
+        int readerId = appContext.session().userId;
+        if (appContext.session().role != Library::WorkerRole::Reader
+            && !appContext.session().canManageBooks()) {
+            error(QStringLiteral("当前角色无权办理借阅。"));
+            return;
+        }
+        if (appContext.session().role != Library::WorkerRole::Reader) {
+            bool accepted = false;
+            readerId = QInputDialog::getInt(this, QStringLiteral("办理借阅"),
+                                            QStringLiteral("读者编号："), 1, 1,
+                                            999999, 1, &accepted);
+            if (!accepted) return;
+        }
+        const auto dueDate = QDate::currentDate().addDays(30);
+        const auto confirmation = QMessageBox::question(
+            this, QStringLiteral("确认借阅"),
+            QStringLiteral("预计归还日期：%1\n确认办理借阅？")
+                .arg(dueDate.toString(QStringLiteral("yyyy-MM-dd"))));
+        if (confirmation != QMessageBox::Yes) return;
+        borrowReader->setText(QString::number(readerId));
+        borrowBookEdit->setText(QString::number(bookId));
+        borrowBook();
+        catalogPage->refresh();
+        detailPage->showBook(bookId);
+    });
+
+    pages->addWidget(p);
+    connect(changePassword, &QPushButton::clicked, this, &MainWindow::changeOwnPassword);
+    connect(logoutButton, &QPushButton::clicked, this, &MainWindow::logout);
+    navigation->setCurrentRow(0);
+}
+
+void MainWindow::showPage(int index)
+{
+    if (index >= 0 && index < mainPages.size()) {
+        mainContent->setCurrentWidget(mainPages.at(index));
+    }
+}
+
+QWidget *MainWindow::dashboardPage()
+{
+    auto *page = new QWidget;
+    auto *root = new QVBoxLayout(page);
+    root->setContentsMargins(24, 20, 24, 20);
+    root->setSpacing(18);
+
+    auto *title = new QLabel(QStringLiteral("图书馆概览"));
+    title->setObjectName(QStringLiteral("pageTitle"));
+    root->addWidget(title);
+
+    auto *metrics = new QGridLayout;
+    const QStringList captions = {
+        QStringLiteral("馆藏册数"), QStringLiteral("当前可借"),
+        QStringLiteral("今日借阅"), QStringLiteral("读者数量")
+    };
+    for (int column = 0; column < captions.size(); ++column) {
+        auto *card = new QFrame;
+        card->setStyleSheet(QStringLiteral(
+            "QFrame{background:white;border:1px solid #E5E1D8;border-radius:12px;}"));
+        auto *layout = new QVBoxLayout(card);
+        auto *caption = new QLabel(captions.at(column));
+        dashboardValues[column] = new QLabel(QStringLiteral("0"));
+        dashboardValues[column]->setStyleSheet(
+            QStringLiteral("font-size:26px;font-weight:700;color:#1F3A44;"));
+        layout->addWidget(caption);
+        layout->addWidget(dashboardValues[column]);
+        metrics->addWidget(card, 0, column);
+    }
+    root->addLayout(metrics);
+
+    auto *sections = new QHBoxLayout;
+    auto *categoryBox = new QGroupBox(QStringLiteral("图书分类"));
+    auto *categoryLayout = new QVBoxLayout(categoryBox);
+    dashboardCategories = new QListWidget;
+    categoryLayout->addWidget(dashboardCategories);
+    auto *recentBox = new QGroupBox(QStringLiteral("最新入库"));
+    auto *recentLayout = new QVBoxLayout(recentBox);
+    dashboardLatest = new QListWidget;
+    recentLayout->addWidget(dashboardLatest);
+    sections->addWidget(categoryBox);
+    sections->addWidget(recentBox, 1);
+    root->addLayout(sections, 1);
+
+    connect(dashboardCategories, &QListWidget::itemClicked, this,
+            [this](QListWidgetItem *item) {
+        catalogPage->setCategoryFilter(item->data(Qt::UserRole).toString());
+        navigation->setCurrentRow(1);
+    });
+    connect(dashboardLatest, &QListWidget::itemClicked, this,
+            [this](QListWidgetItem *item) {
+        const int bookId = item->data(Qt::UserRole).toInt();
+        if (detailPage->showBook(bookId)) {
+            mainContent->setCurrentWidget(detailPage);
+        }
+    });
+    refreshDashboard();
+    return page;
+}
+
+void MainWindow::refreshDashboard()
+{
+    if (!dashboardValues[0]) {
+        return;
+    }
+    int totalCopies = 0;
+    int availableCopies = 0;
+    for (const auto &book : books) {
+        if (book.archived) {
+            continue;
+        }
+        totalCopies += book.total;
+        availableCopies += book.available;
+    }
+    int todaysLoans = 0;
+    for (const auto &loan : loans) {
+        if (loan.borrowDate == QDate::currentDate()) {
+            ++todaysLoans;
+        }
+    }
+    dashboardValues[0]->setText(QString::number(totalCopies));
+    dashboardValues[1]->setText(QString::number(availableCopies));
+    dashboardValues[2]->setText(QString::number(todaysLoans));
+    dashboardValues[3]->setText(QString::number(readers.size()));
+
+    QMap<QString, int> categoryCounts;
+    for (const auto &book : books) {
+        if (!book.archived && !book.category.trimmed().isEmpty()) {
+            ++categoryCounts[book.category.trimmed()];
+        }
+    }
+    QList<QPair<QString, int>> categories;
+    for (auto it = categoryCounts.cbegin(); it != categoryCounts.cend(); ++it) {
+        categories.append(qMakePair(it.key(), it.value()));
+    }
+    std::sort(categories.begin(), categories.end(), [](const auto &left, const auto &right) {
+        return left.second > right.second;
+    });
+    dashboardCategories->clear();
+    for (int i = 0; i < qMin(8, categories.size()); ++i) {
+        auto *item = new QListWidgetItem(
+            QStringLiteral("%1  ·  %2 本").arg(categories.at(i).first)
+                .arg(categories.at(i).second),
+            dashboardCategories);
+        item->setData(Qt::UserRole, categories.at(i).first);
+    }
+
+    QList<Book> latest = books;
+    latest.erase(std::remove_if(latest.begin(), latest.end(), [](const Book &book) {
+                     return book.archived;
+                 }),
+                 latest.end());
+    std::sort(latest.begin(), latest.end(), [](const Book &left, const Book &right) {
+        return left.id > right.id;
+    });
+    dashboardLatest->clear();
+    for (int i = 0; i < qMin(8, latest.size()); ++i) {
+        auto *item = new QListWidgetItem(
+            QStringLiteral("%1  ·  %2").arg(latest.at(i).title, latest.at(i).author),
+            dashboardLatest);
+        item->setData(Qt::UserRole, latest.at(i).id);
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+void MainWindow::audit(const QString &action, const QString &detail)
+{
+    auditLogService.record(appContext.session().displayName, action, detail);
+}
+
+QString MainWindow::bookTitle(int id) const
+{
+    for (const auto &book : books) {
+        if (book.id == id) {
+            return QString::number(id) + " - " + book.title;
+        }
+    }
+    return "未知图书";
+}
+
+QString MainWindow::readerName(int id) const
+{
+    for (const auto &reader : readers) {
+        if (reader.id == id) {
+            return QString::number(id) + " - " + reader.name;
+        }
+    }
+    return "未知读者";
+}
+
+void MainWindow::error(const QString &message)
+{
+    QMessageBox::warning(this, "操作提示", message);
+}

@@ -1,0 +1,174 @@
+#include "include/team1_books/bookspage.h"
+
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPainter>
+#include <QPushButton>
+#include <QSet>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace {
+
+QIcon bookIcon(const Book &book, const QSize &size)
+{
+    QPixmap cover;
+    if (!book.coverPath.isEmpty()) {
+        cover.load(book.coverPath);
+    }
+    if (cover.isNull()) {
+        cover = QPixmap(size);
+        cover.fill(QColor("#E9E4D9"));
+        QPainter painter(&cover);
+        painter.setPen(QColor("#647278"));
+        painter.drawText(cover.rect().adjusted(8, 8, -8, -8), Qt::AlignCenter,
+                         QStringLiteral("暂无封面"));
+    }
+    return QIcon(cover.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+}
+
+} // namespace
+
+namespace Library::Team1 {
+
+BooksPage::BooksPage(const QList<Book> &books, QWidget *parent)
+    : QWidget(parent), books(books)
+{
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(24, 20, 24, 20);
+    root->setSpacing(14);
+
+    auto *title = new QLabel(QStringLiteral("图书目录"));
+    title->setObjectName(QStringLiteral("pageTitle"));
+    root->addWidget(title);
+
+    auto *filters = new QHBoxLayout;
+    searchEdit = new QLineEdit;
+    searchEdit->setClearButtonEnabled(true);
+    searchEdit->setPlaceholderText(QStringLiteral("搜索书名、作者、出版社或 ISBN"));
+    categoryFilter = new QComboBox;
+    categoryFilter->setMinimumWidth(150);
+    auto *viewButton = new QPushButton(QStringLiteral("切换列表视图"));
+    filters->addWidget(searchEdit, 1);
+    filters->addWidget(categoryFilter);
+    filters->addWidget(viewButton);
+    root->addLayout(filters);
+
+    emptyState = new QLabel(QStringLiteral("没有找到符合条件的图书"));
+    emptyState->setObjectName(QStringLiteral("emptyState"));
+    emptyState->setAlignment(Qt::AlignCenter);
+    root->addWidget(emptyState, 1);
+
+    bookList = new QListWidget;
+    bookList->setObjectName(QStringLiteral("bookCatalog"));
+    bookList->setSelectionMode(QAbstractItemView::SingleSelection);
+    bookList->setViewMode(QListView::IconMode);
+    bookList->setResizeMode(QListView::Adjust);
+    bookList->setMovement(QListView::Static);
+    bookList->setWrapping(true);
+    bookList->setSpacing(12);
+    root->addWidget(bookList, 1);
+
+    connect(searchEdit, &QLineEdit::textChanged, this, &BooksPage::refresh);
+    connect(categoryFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &BooksPage::refresh);
+    connect(viewButton, &QPushButton::clicked, this, [this, viewButton] {
+        listMode = !listMode;
+        viewButton->setText(listMode ? QStringLiteral("切换卡片视图")
+                                     : QStringLiteral("切换列表视图"));
+        refresh();
+    });
+    connect(bookList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+        const int id = item->data(Qt::UserRole).toInt();
+        if (id > 0) {
+            emit bookSelected(id);
+        }
+    });
+
+    refresh();
+}
+
+void BooksPage::refresh()
+{
+    const QString query = searchEdit->text().trimmed();
+    const QString selectedCategory = categoryFilter->currentData().toString();
+    QSet<QString> categories;
+    for (const auto &book : books) {
+        if (!book.archived && !book.category.trimmed().isEmpty()) {
+            categories.insert(book.category.trimmed());
+        }
+    }
+    categoryFilter->blockSignals(true);
+    categoryFilter->clear();
+    categoryFilter->addItem(QStringLiteral("全部分类"), QString());
+    QStringList sortedCategories = categories.values();
+    sortedCategories.sort(Qt::CaseInsensitive);
+    for (const auto &item : sortedCategories) {
+        categoryFilter->addItem(item, item);
+    }
+    const int selectedIndex = categoryFilter->findData(selectedCategory);
+    categoryFilter->setCurrentIndex(qMax(0, selectedIndex));
+    categoryFilter->blockSignals(false);
+
+    const QString category = categoryFilter->currentData().toString();
+    bookList->clear();
+    QList<Book> matches;
+    for (const auto &book : books) {
+        if (book.archived) {
+            continue;
+        }
+        const QString searchable = QStringList{
+            book.title, book.author, book.publisher, book.isbn
+        }.join(QLatin1Char(' '));
+        if (!query.isEmpty() && !searchable.contains(query, Qt::CaseInsensitive)) {
+            continue;
+        }
+        if (!category.isEmpty() && book.category != category) {
+            continue;
+        }
+        matches.append(book);
+    }
+    std::sort(matches.begin(), matches.end(), [](const Book &left, const Book &right) {
+        return left.title.localeAwareCompare(right.title) < 0;
+    });
+
+    for (const auto &book : matches) {
+        const QString status = book.available > 0
+                                   ? QStringLiteral("可借 %1 / %2").arg(book.available).arg(book.total)
+                                   : QStringLiteral("暂不可借");
+        auto *item = new QListWidgetItem(
+            bookIcon(book, listMode ? QSize(56, 76) : QSize(120, 156)),
+            QStringLiteral("%1\n作者：%2\n出版社：%3\n分类：%4\n%5")
+                .arg(book.title,
+                     book.author.isEmpty() ? QStringLiteral("未提供") : book.author,
+                     book.publisher.isEmpty() ? QStringLiteral("未提供") : book.publisher,
+                     book.category.isEmpty() ? QStringLiteral("未分类") : book.category,
+                     status),
+            bookList);
+        item->setData(Qt::UserRole, book.id);
+        item->setToolTip(QStringLiteral("点击查看《%1》详情").arg(book.title));
+    }
+
+    bookList->setViewMode(listMode ? QListView::ListMode : QListView::IconMode);
+    bookList->setIconSize(listMode ? QSize(56, 76) : QSize(120, 156));
+    bookList->setGridSize(listMode ? QSize() : QSize(230, 280));
+    bookList->setFlow(listMode ? QListView::TopToBottom : QListView::LeftToRight);
+    bookList->setWrapping(!listMode);
+    bookList->setVisible(!matches.isEmpty());
+    emptyState->setVisible(matches.isEmpty());
+}
+
+void BooksPage::setCategoryFilter(const QString &category)
+{
+    const int index = categoryFilter->findData(category);
+    if (index >= 0) {
+        categoryFilter->setCurrentIndex(index);
+    }
+}
+
+} // namespace Library::Team1

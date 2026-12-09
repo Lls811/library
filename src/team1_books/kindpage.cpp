@@ -1,0 +1,358 @@
+#include "include/team1_books/kindpage.h"
+
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+namespace Library::Team1 {
+namespace {
+
+QPushButton *makeButton(const QString &text)
+{
+    auto *button = new QPushButton(text);
+    button->setMinimumHeight(30);
+    return button;
+}
+
+} // namespace
+
+KindPage::KindPage(KindService &kinds, QWidget *parent)
+    : QWidget(parent), kindService(kinds)
+{
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
+
+    // 分类编辑区：单击表格行会把该分类载入这里。
+    auto *editor = new QGroupBox(QStringLiteral("分类信息"));
+    auto *form = new QFormLayout(editor);
+
+    codeEdit = new QLineEdit;
+    codeEdit->setPlaceholderText(QStringLiteral("如 CS，保存后不建议修改"));
+    nameEdit = new QLineEdit;
+    nameEdit->setPlaceholderText(QStringLiteral("如 计算机"));
+    descriptionEdit = new QLineEdit;
+    descriptionEdit->setPlaceholderText(QStringLiteral("可选，显示在图书详情中"));
+
+    saveButton = makeButton(QStringLiteral("保存分类"));
+    clearButton = makeButton(QStringLiteral("新建分类"));
+    modeLabel = new QLabel;
+    modeLabel->setStyleSheet(QStringLiteral("color:#555555;"));
+
+    auto *buttonRow = new QHBoxLayout;
+    buttonRow->addWidget(modeLabel);
+    buttonRow->addStretch();
+    buttonRow->addWidget(saveButton);
+    buttonRow->addWidget(clearButton);
+
+    form->addRow(QStringLiteral("编码"), codeEdit);
+    form->addRow(QStringLiteral("名称"), nameEdit);
+    form->addRow(QStringLiteral("说明"), descriptionEdit);
+    form->addRow(buttonRow);
+    layout->addWidget(editor);
+
+    auto *hint = new QLabel(
+        QStringLiteral("单击表格行可把分类载入上方编辑；停用分类后，已有图书仍可查询，"
+                       "但不能再用该分类新增图书。"));
+    hint->setWordWrap(true);
+    hint->setStyleSheet(QStringLiteral("color:#666666;"));
+    layout->addWidget(hint);
+
+    table = new QTableWidget;
+    table->setColumnCount(5);
+    table->setHorizontalHeaderLabels({QStringLiteral("编码"), QStringLiteral("名称"),
+                                      QStringLiteral("说明"), QStringLiteral("图书数"),
+                                      QStringLiteral("状态")});
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setAlternatingRowColors(true);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    layout->addWidget(table, 1);
+
+    auto *bottom = new QHBoxLayout;
+    summaryLabel = new QLabel;
+    summaryLabel->setStyleSheet(QStringLiteral("color:#555555;"));
+    disableButton = makeButton(QStringLiteral("停用"));
+    enableButton = makeButton(QStringLiteral("启用"));
+    removeButton = makeButton(QStringLiteral("删除"));
+    bottom->addWidget(summaryLabel);
+    bottom->addStretch();
+    bottom->addWidget(disableButton);
+    bottom->addWidget(enableButton);
+    bottom->addWidget(removeButton);
+    layout->addLayout(bottom);
+
+    statusLabel = new QLabel;
+    statusLabel->setStyleSheet(QStringLiteral("color:#1f6f3f;"));
+    layout->addWidget(statusLabel);
+
+    connect(saveButton, &QPushButton::clicked, this, &KindPage::saveKind);
+    connect(clearButton, &QPushButton::clicked, this, &KindPage::clearForm);
+    connect(disableButton, &QPushButton::clicked, this, &KindPage::disableSelected);
+    connect(enableButton, &QPushButton::clicked, this, &KindPage::enableSelected);
+    connect(removeButton, &QPushButton::clicked, this, &KindPage::removeSelected);
+    connect(table, &QTableWidget::itemSelectionChanged, this, &KindPage::loadSelected);
+
+    refresh();
+}
+
+void KindPage::setManagementEnabled(bool enabled)
+{
+    managementEnabled = enabled;
+    QLineEdit *edits[] = {codeEdit, nameEdit, descriptionEdit};
+    for (QLineEdit *edit : edits) {
+        edit->setEnabled(enabled);
+    }
+    updateButtons();
+}
+
+int KindPage::selectedKindId() const
+{
+    return editingKindId;
+}
+
+void KindPage::refresh()
+{
+    fillTable(kindService.listKinds(false));
+    updateSummary();
+    if (editingKindId > 0) {
+        selectKind(editingKindId);
+    } else {
+        updateModeLabel();
+        updateButtons();
+    }
+}
+
+void KindPage::fillTable(const QList<Kind> &rows)
+{
+    const bool signalsBlocked = table->blockSignals(true); //重建表格时不要触发 loadSelected
+    table->setRowCount(0);
+
+    for (const auto &kind : rows) {
+        const int row = table->rowCount();
+        table->insertRow(row);
+
+        auto *codeItem = new QTableWidgetItem(kind.code);
+        codeItem->setData(Qt::UserRole, kind.id);
+        table->setItem(row, 0, codeItem);
+        table->setItem(row, 1, new QTableWidgetItem(kind.name));
+        table->setItem(row, 2, new QTableWidgetItem(kind.description));
+
+        auto *countItem = new QTableWidgetItem(
+            QString::number(kindService.bookCount(kind.name)));
+        countItem->setTextAlignment(Qt::AlignCenter);
+        table->setItem(row, 3, countItem);
+
+        auto *stateItem = new QTableWidgetItem(kind.enabled ? QStringLiteral("启用")
+                                                            : QStringLiteral("停用"));
+        stateItem->setTextAlignment(Qt::AlignCenter);
+        table->setItem(row, 4, stateItem);
+    }
+    table->blockSignals(signalsBlocked);
+}
+
+void KindPage::updateSummary()
+{
+    int enabledCount = 0;
+    const auto all = kindService.listKinds(false);
+    for (const auto &kind : all) {
+        if (kind.enabled) {
+            ++enabledCount;
+        }
+    }
+    summaryLabel->setText(QStringLiteral("共 %1 个分类，其中启用 %2 个")
+                              .arg(int(all.size()))
+                              .arg(enabledCount));
+}
+
+void KindPage::selectKind(int kindId)
+{
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const auto *item = table->item(row, 0);
+        if (item != nullptr && item->data(Qt::UserRole).toInt() == kindId) {
+            table->selectRow(row);
+            loadSelected();
+            return;
+        }
+    }
+}
+
+void KindPage::loadSelected()
+{
+    if (table->selectionModel() == nullptr
+        || table->selectionModel()->selectedRows().isEmpty()) {
+        return; //“新建分类”清空选中时不覆盖表单
+    }
+    const int row = table->currentRow();
+    if (row < 0) {
+        return;
+    }
+    const auto *item = table->item(row, 0);
+    if (item == nullptr) {
+        return;
+    }
+
+    const Kind *kind = kindService.findKind(item->data(Qt::UserRole).toInt());
+    if (kind == nullptr) {
+        return;
+    }
+
+    editingKindId = kind->id;
+    codeEdit->setText(kind->code);
+    nameEdit->setText(kind->name);
+    descriptionEdit->setText(kind->description);
+    updateModeLabel();
+    updateButtons();
+}
+
+void KindPage::clearForm()
+{
+    editingKindId = 0;
+    codeEdit->clear();
+    nameEdit->clear();
+    descriptionEdit->clear();
+    table->clearSelection();
+    updateModeLabel();
+    updateButtons();
+    codeEdit->setFocus();
+}
+
+void KindPage::updateModeLabel()
+{
+    modeLabel->setText(editingKindId > 0
+                           ? QStringLiteral("编辑分类 #%1").arg(editingKindId)
+                           : QStringLiteral("新增分类"));
+}
+
+void KindPage::updateButtons()
+{
+    const Kind *kind = editingKindId > 0 ? kindService.findKind(editingKindId) : nullptr;
+    const bool hasSelection = kind != nullptr;
+
+    saveButton->setEnabled(managementEnabled);
+    clearButton->setEnabled(managementEnabled);
+    removeButton->setEnabled(managementEnabled && hasSelection);
+    disableButton->setEnabled(managementEnabled && hasSelection && kind->enabled);
+    enableButton->setEnabled(managementEnabled && hasSelection && !kind->enabled);
+}
+
+void KindPage::saveKind()
+{
+    Kind kind;
+    kind.id = editingKindId;
+    kind.code = codeEdit->text();
+    kind.name = nameEdit->text();
+    kind.description = descriptionEdit->text();
+    kind.enabled = true;
+    if (editingKindId > 0) {
+        if (const Kind *existing = kindService.findKind(editingKindId)) {
+            kind.enabled = existing->enabled; //编辑时保持原有启用状态
+        }
+    }
+
+    const auto result = kindService.saveKind(kind);
+    showResult(result);
+    if (!result.ok) {
+        return;
+    }
+
+    // 新增成功后由服务分配编号，按名称找回并选中新分类。
+    if (editingKindId <= 0) {
+        const Kind *created = kindService.findKindByName(kind.name.trimmed());
+        editingKindId = created != nullptr ? created->id : 0;
+    }
+    refresh();
+    emit kindsChanged();
+}
+
+void KindPage::disableSelected()
+{
+    if (selectedKindId() <= 0) {
+        QMessageBox::information(this, QStringLiteral("停用分类"),
+                                 QStringLiteral("请先在表格中选择一个分类。"));
+        return;
+    }
+
+    const auto result = kindService.disableKind(selectedKindId());
+    showResult(result);
+    if (result.ok) {
+        refresh();
+        emit kindsChanged();
+    }
+}
+
+void KindPage::enableSelected()
+{
+    if (selectedKindId() <= 0) {
+        QMessageBox::information(this, QStringLiteral("启用分类"),
+                                 QStringLiteral("请先在表格中选择一个分类。"));
+        return;
+    }
+
+    const auto result = kindService.enableKind(selectedKindId());
+    showResult(result);
+    if (result.ok) {
+        refresh();
+        emit kindsChanged();
+    }
+}
+
+void KindPage::removeSelected()
+{
+    const int id = selectedKindId();
+    if (id <= 0) {
+        QMessageBox::information(this, QStringLiteral("删除分类"),
+                                 QStringLiteral("请先在表格中选择一个分类。"));
+        return;
+    }
+
+    const Kind *kind = kindService.findKind(id);
+    if (kind == nullptr) {
+        return;
+    }
+
+    const auto name = kind->name;
+    if (!confirm(QStringLiteral("删除分类"),
+                 QStringLiteral("确定删除分类“%1”吗？只有分类下没有图书时才能删除。")
+                     .arg(name))) {
+        return;
+    }
+
+    const auto result = kindService.removeKind(id);
+    showResult(result);
+    if (result.ok) {
+        editingKindId = 0;
+        refresh();
+        clearForm();
+        emit kindsChanged();
+    }
+}
+
+void KindPage::showResult(const OperationResult &result)
+{
+    statusLabel->setText(result.message);
+    emit statusMessage(result.message);
+    if (!result.ok) {
+        QMessageBox::warning(this, QStringLiteral("分类管理"), result.message);
+    }
+}
+
+bool KindPage::confirm(const QString &title, const QString &text)
+{
+    return QMessageBox::question(this, title, text, QMessageBox::Yes | QMessageBox::No,
+                                 QMessageBox::No)
+           == QMessageBox::Yes;
+}
+
+} // namespace Library::Team1

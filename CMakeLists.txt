@@ -28,12 +28,18 @@ set(PROJECT_SOURCES
         include/common/applicationcontext.h
         include/database/librarydatabase.h
         include/team1_books/bookservice.h
+        include/team1_books/bookpage.h
+        include/team1_books/kindpage.h
         include/team2_circulation/borrowservice.h
         include/team3_users/workerservice.h
         include/team3_users/userservice.h
         include/team3_users/accountsecurity.h
         include/team4_statistics/statisticsservice.h
         src/librarydatabase.cpp
+        src/team1_books/bookservice.cpp
+        src/team1_books/kindservice.cpp
+        src/team1_books/bookpage.cpp
+        src/team1_books/kindpage.cpp
         src/team3_users/workerservice.cpp
         src/team3_users/userservice.cpp
         src/team3_users/accountsecurity.cpp
@@ -106,6 +112,20 @@ endif()
 
 if(BUILD_TESTING)
     find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
+
+    # 队员 1：图书与分类服务测试（不需要 Widgets，可无界面运行）
+    add_executable(team1_books_test
+        tests/team1_books/book_service_test.cpp
+        src/team1_books/bookservice.cpp
+        src/team1_books/kindservice.cpp
+    )
+    target_include_directories(team1_books_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(team1_books_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
+    add_test(NAME team1_books_test COMMAND team1_books_test)
+
     add_executable(team3_users_test
         tests/team3_users/user_service_test.cpp
         src/team3_users/accountsecurity.cpp

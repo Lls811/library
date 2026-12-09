@@ -3,6 +3,8 @@
 
 // 公共领域模型：由队长维护。
 // 所有组员必须复用这些类型，不得在自己的模块中重复定义 Book、Reader、Loan。
+// 队员 1 变更：Book 末尾新增 archived 字段，用于“图书下架”逻辑删除。
+// 该字段带默认值，原有聚合初始化写法（6 个字段）仍然可以编译。
 
 #include <QDate> //Qt 的 QDate 类型，用于表示日期。
 #include <QDateTime>
@@ -16,6 +18,7 @@ struct Book {
     QString category; //图书的编号，标题，作者，分类。
     int total = 0; //数量
     int available = 0; //还没有被借出去的数量
+    bool archived = false; //是否已下架：下架后不再出现在普通查询和借阅列表中，但保留历史数据。
 };
 
 //读者

@@ -17,10 +17,11 @@ private slots:
         QList<Book> books;
         QList<Reader> readers;
         QList<Loan> loans;
+        QList<Reservation> reservations;
         QList<Library::Kind> kinds;
         int nextBookId = 0;
         int nextReaderId = 0;
-        QVERIFY2(database.load(books, readers, loans, kinds, nextBookId, nextReaderId),
+        QVERIFY2(database.load(books, readers, loans, reservations, kinds, nextBookId, nextReaderId),
                  qPrintable(database.lastError()));
         const auto findBook = [&books](int id) {
             return std::find_if(books.cbegin(), books.cend(),
@@ -53,7 +54,7 @@ private slots:
         QCOMPARE(admin->passwordHash.size(), 32);
         QCOMPARE(reader->passwordSalt.size(), 16);
         QCOMPARE(reader->passwordHash.size(), 32);
-        QVERIFY2(database.save(books, readers, loans, kinds), qPrintable(database.lastError()));
+        QVERIFY2(database.save(books, readers, loans, reservations, kinds), qPrintable(database.lastError()));
     }
 };
 

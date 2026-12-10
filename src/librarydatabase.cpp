@@ -12,6 +12,21 @@ namespace {
 // 连接名固定，避免 Qt 在同一进程中重复创建同名连接。
 constexpr auto kConnectionName = "library_mvp_connection";
 constexpr auto kDatabaseName = "library_mvp";
+
+// 预约状态在数据库里存 TINYINT，越界值按“排队中”处理，避免脏数据导致界面异常。
+ReservationState reservationStateFromInt(int state)
+{
+    switch (state) {
+    case 1:
+        return ReservationState::Ready;
+    case 2:
+        return ReservationState::Fulfilled;
+    case 3:
+        return ReservationState::Cancelled;
+    default:
+        return ReservationState::Waiting;
+    }
+}
 }
 
 LibraryDatabase::LibraryDatabase() = default;
@@ -96,7 +111,11 @@ bool LibraryDatabase::createSchema()
         "CREATE TABLE IF NOT EXISTS loans ("
         "id INT AUTO_INCREMENT PRIMARY KEY, reader_id INT NOT NULL, book_id INT NOT NULL, "
         "borrow_date DATE NOT NULL, due_date DATE NOT NULL, return_date DATE NULL, "
-        "returned TINYINT NOT NULL DEFAULT 0)",
+        "returned TINYINT NOT NULL DEFAULT 0, renew_count INT NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS reservations ("
+        "id INT PRIMARY KEY, reader_id INT NOT NULL, book_id INT NOT NULL, "
+        "created_date DATE NOT NULL, state TINYINT NOT NULL DEFAULT 0, ready_date DATE NULL, "
+        "INDEX idx_reservations_book(book_id), INDEX idx_reservations_reader(reader_id))",
         "CREATE TABLE IF NOT EXISTS users ("
         "id INT PRIMARY KEY, username VARCHAR(100) NOT NULL UNIQUE, "
         "password_salt VARBINARY(32) NOT NULL, password_hash VARBINARY(32) NOT NULL, "
@@ -150,6 +169,22 @@ bool LibraryDatabase::createSchema()
         if (!check.next()
             && !execute(QString("ALTER TABLE books ADD COLUMN %1 %2")
                             .arg(column.first, column.second))) {
+            return false;
+        }
+    }
+
+    // 旧库的 loans 表没有续借次数字段，启动时补齐；新库由建表语句直接带上。
+    {
+        QSqlQuery checkRenewCount(*database);
+        checkRenewCount.prepare("SHOW COLUMNS FROM loans LIKE ?");
+        checkRenewCount.addBindValue(QStringLiteral("renew_count"));
+        if (!checkRenewCount.exec()) {
+            setError(checkRenewCount.lastError().text());
+            return false;
+        }
+        if (!checkRenewCount.next()
+            && !execute(QStringLiteral("ALTER TABLE loans ADD COLUMN renew_count "
+                                       "INT NOT NULL DEFAULT 0"))) {
             return false;
         }
     }
@@ -215,7 +250,8 @@ bool LibraryDatabase::createSchema()
 }
 
 bool LibraryDatabase::load(QList<Book> &books, QList<Reader> &readers,
-                           QList<Loan> &loans, QList<Library::Kind> &kinds,
+                           QList<Loan> &loans, QList<Reservation> &reservations,
+                           QList<Library::Kind> &kinds,
                            int &nextBookId, int &nextReaderId)
 {
     if (!ready) return false;
@@ -238,6 +274,7 @@ bool LibraryDatabase::load(QList<Book> &books, QList<Reader> &readers,
     kinds.clear();
     readers.clear();
     loans.clear();
+    reservations.clear();
     nextBookId = 1000;
     nextReaderId = 1;
 
@@ -275,8 +312,8 @@ bool LibraryDatabase::load(QList<Book> &books, QList<Reader> &readers,
         nextReaderId = qMax(nextReaderId, query.value(0).toInt() + 1);
     }
 
-    if (!query.exec("SELECT reader_id,book_id,borrow_date,due_date,return_date,returned "
-                   "FROM loans ORDER BY id")) {
+    if (!query.exec("SELECT reader_id,book_id,borrow_date,due_date,return_date,returned,"
+                    "renew_count FROM loans ORDER BY id")) {
         setError(query.lastError().text());
         return false;
     }
@@ -284,13 +321,32 @@ bool LibraryDatabase::load(QList<Book> &books, QList<Reader> &readers,
     while (query.next()) {
         loans.append({query.value(0).toInt(), query.value(1).toInt(),
                       query.value(2).toDate(), query.value(3).toDate(),
-                      query.value(4).toDate(), query.value(5).toBool()});
+                      query.value(4).toDate(), query.value(5).toBool(),
+                      query.value(6).toInt()});
+    }
+
+    if (!query.exec("SELECT id,reader_id,book_id,created_date,state,ready_date "
+                    "FROM reservations ORDER BY id")) {
+        setError(query.lastError().text());
+        return false;
+    }
+    while (query.next()) {
+        Reservation reservation;
+        reservation.id = query.value(0).toInt();
+        reservation.readerId = query.value(1).toInt();
+        reservation.bookId = query.value(2).toInt();
+        reservation.createdDate = query.value(3).toDate();
+        reservation.state = reservationStateFromInt(query.value(4).toInt());
+        reservation.readyDate = query.value(5).toDate();
+        reservations.append(reservation);
     }
     return true;
 }
 
 bool LibraryDatabase::save(const QList<Book> &books, const QList<Reader> &readers,
-                           const QList<Loan> &loans, const QList<Library::Kind> &kinds)
+                           const QList<Loan> &loans,
+                           const QList<Reservation> &reservations,
+                           const QList<Library::Kind> &kinds)
 {
     if (!ready) return true;
 
@@ -416,21 +472,71 @@ bool LibraryDatabase::save(const QList<Book> &books, const QList<Reader> &reader
 
         if (find.next()) {
             QSqlQuery update(*database);
-            update.prepare("UPDATE loans SET due_date=?,return_date=?,returned=? WHERE id=?");
+            update.prepare("UPDATE loans SET due_date=?,return_date=?,returned=?,renew_count=? "
+                           "WHERE id=?");
             update.addBindValue(loan.dueDate);
             update.addBindValue(loan.returned ? QVariant(loan.returnDate) : QVariant());
-            update.addBindValue(loan.returned); update.addBindValue(find.value(0));
+            update.addBindValue(loan.returned);
+            update.addBindValue(loan.renewCount);
+            update.addBindValue(find.value(0));
             if (!update.exec()) { setError(update.lastError().text()); return false; }
         } else {
             QSqlQuery insert(*database);
-            insert.prepare("INSERT INTO loans(reader_id,book_id,borrow_date,due_date,return_date,returned) "
-                           "VALUES(?,?,?,?,?,?)");
+            insert.prepare("INSERT INTO loans(reader_id,book_id,borrow_date,due_date,"
+                           "return_date,returned,renew_count) VALUES(?,?,?,?,?,?,?)");
             insert.addBindValue(loan.readerId); insert.addBindValue(loan.bookId);
             insert.addBindValue(loan.borrowDate); insert.addBindValue(loan.dueDate);
             insert.addBindValue(loan.returned ? QVariant(loan.returnDate) : QVariant());
             insert.addBindValue(loan.returned);
+            insert.addBindValue(loan.renewCount);
             if (!insert.exec()) { setError(insert.lastError().text()); return false; }
         }
+    }
+
+    // 预约记录有稳定主键，直接按 id upsert；状态变化（排队中/待取书/已取消）靠这里落库。
+    QSqlQuery saveReservation(*database);
+    saveReservation.prepare(
+        "INSERT INTO reservations(id,reader_id,book_id,created_date,state,ready_date) "
+        "VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE reader_id=VALUES(reader_id),"
+        "book_id=VALUES(book_id),created_date=VALUES(created_date),"
+        "state=VALUES(state),ready_date=VALUES(ready_date)");
+    QSet<int> retainedReservationIds;
+    for (const auto &reservation : reservations) {
+        retainedReservationIds.insert(reservation.id);
+        saveReservation.addBindValue(reservation.id);
+        saveReservation.addBindValue(reservation.readerId);
+        saveReservation.addBindValue(reservation.bookId);
+        saveReservation.addBindValue(reservation.createdDate);
+        saveReservation.addBindValue(static_cast<int>(reservation.state));
+        saveReservation.addBindValue(reservation.readyDate.isValid()
+                                         ? QVariant(reservation.readyDate)
+                                         : QVariant());
+        if (!saveReservation.exec()) {
+            setError(saveReservation.lastError().text());
+            return false;
+        }
+        saveReservation.finish();
+    }
+
+    // 内存里已经移除的预约才物理删除；取消的预约保留，方便查历史。
+    QSqlQuery storedReservations(*database);
+    if (!storedReservations.exec("SELECT id FROM reservations")) {
+        setError(storedReservations.lastError().text());
+        return false;
+    }
+    QSqlQuery deleteReservation(*database);
+    deleteReservation.prepare("DELETE FROM reservations WHERE id = ?");
+    while (storedReservations.next()) {
+        const int id = storedReservations.value(0).toInt();
+        if (retainedReservationIds.contains(id)) {
+            continue;
+        }
+        deleteReservation.addBindValue(id);
+        if (!deleteReservation.exec()) {
+            setError(deleteReservation.lastError().text());
+            return false;
+        }
+        deleteReservation.finish();
     }
     return true;
 }

@@ -39,6 +39,7 @@ set(PROJECT_SOURCES
         include/team1_books/bookspage.h
         include/team1_books/bookdetailpage.h
         include/team2_circulation/borrowservice.h
+        include/team2_circulation/borrowpage.h
         include/team3_users/workerservice.h
         include/team3_users/userservice.h
         include/team3_users/accountsecurity.h
@@ -61,6 +62,8 @@ set(PROJECT_SOURCES
         src/team1_books/kindpage.cpp
         src/team1_books/bookspage.cpp
         src/team1_books/bookdetailpage.cpp
+        src/team2_circulation/borrowservice.cpp
+        src/team2_circulation/borrowpage.cpp
         src/team3_users/workerservice.cpp
         src/team3_users/userservice.cpp
         src/team3_users/accountsecurity.cpp
@@ -195,6 +198,36 @@ if(BUILD_TESTING)
     )
     target_link_libraries(team1_book_service_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME team1_book_service_test COMMAND team1_book_service_test)
+
+    add_executable(team2_circulation_test
+        tests/team2_circulation/borrow_service_test.cpp
+        src/team2_circulation/borrowservice.cpp
+    )
+    target_include_directories(team2_circulation_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(team2_circulation_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
+    add_test(NAME team2_circulation_test COMMAND team2_circulation_test)
+    set_tests_properties(team2_circulation_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    add_executable(team2_borrow_page_test
+        include/team2_circulation/borrowservice.h
+        include/team2_circulation/borrowpage.h
+        tests/team2_circulation/borrow_page_test.cpp
+        src/team2_circulation/borrowservice.cpp
+        src/team2_circulation/borrowpage.cpp
+    )
+    target_include_directories(team2_borrow_page_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(team2_borrow_page_test PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Widgets
+    )
+    add_test(NAME team2_borrow_page_test COMMAND team2_borrow_page_test)
+    set_tests_properties(team2_borrow_page_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     if(LIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS)
         add_executable(mysql_connection_test

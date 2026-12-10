@@ -1,0 +1,131 @@
+#include <QtTest>
+
+#include <QComboBox>
+#include <QSignalSpy>
+#include <QTableWidget>
+
+#include "include/team2_circulation/borrowpage.h"
+
+using namespace Library;
+using namespace Library::Team2;
+
+namespace {
+
+struct PageEnv {
+    QList<Book> books;
+    QList<Loan> loans;
+    QList<Reservation> reservations;
+    QList<Reader> readers;
+    BorrowService service{books, loans, reservations, readers};
+
+    PageEnv()
+    {
+        books.append({1001, QStringLiteral("软件工程导论"), QStringLiteral("张海藩"),
+                      QStringLiteral("计算机"), 3, 2});
+        books.append({1002, QStringLiteral("C++ Primer"), QStringLiteral("Stanley Lippman"),
+                      QStringLiteral("计算机"), 1, 0});
+
+        readers.append({1, QStringLiteral("张三"), QStringLiteral("本科生"), {}});
+        readers.append({2, QStringLiteral("李四"), QStringLiteral("研究生"), {}});
+        readers.append({3, QStringLiteral("王五"), QStringLiteral("本科生"), {}});
+
+        service.setToday(QDate(2026, 3, 10));
+        // 张三的借阅已逾期 10 天，李四的借阅仍在借阅期内。
+        loans.append({1, 1001, QDate(2026, 1, 1), QDate(2026, 2, 28), {}, false, 0});
+        loans.append({2, 1001, QDate(2026, 3, 1), QDate(2026, 4, 1), {}, false, 0});
+    }
+};
+
+Library::Session makeSession(Library::WorkerRole role, int userId)
+{
+    Library::Session session;
+    session.authenticated = true;
+    session.userId = userId;
+    session.role = role;
+    return session;
+}
+
+} // namespace
+
+class BorrowPageTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void showsOverdueRowsFirst()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Librarian, 10000));
+
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        QVERIFY(table != nullptr);
+        QCOMPARE(table->rowCount(), 2);
+        QCOMPARE(table->item(0, 5)->text(), QStringLiteral("已逾期 10 天"));
+        QCOMPARE(table->item(1, 5)->text(), QStringLiteral("借阅中"));
+        QCOMPARE(table->item(0, 0)->text(), QStringLiteral("1 - 张三"));
+    }
+
+    void readerModeHidesReaderSelectorAndFiltersOwnLoans()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Librarian, 10000));
+
+        auto *readerCombo = page.findChild<QComboBox *>(QStringLiteral("readerCombo"));
+        QVERIFY(readerCombo != nullptr);
+        QVERIFY(!readerCombo->isHidden());
+
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        QVERIFY(readerCombo->isHidden());
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        QCOMPARE(table->rowCount(), 1);
+        QCOMPARE(table->item(0, 0)->text(), QStringLiteral("1 - 张三"));
+    }
+
+    void reserveTabOnlyListsOutOfStockBooks()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+
+        auto *combo = page.findChild<QComboBox *>(QStringLiteral("reserveBookCombo"));
+        QVERIFY(combo != nullptr);
+        QCOMPARE(combo->count(), 1);
+        QCOMPARE(combo->itemData(0).toInt(), 1002);
+    }
+
+    void borrowEmitsChangedSignalAndRefreshesTable()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Librarian, 10000));
+
+        QSignalSpy spy(&page, &BorrowPage::loansChanged);
+        const auto result = page.borrow(3, 1001);
+
+        QVERIFY(result.ok);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(env.books.at(0).available, 1);
+
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        QCOMPARE(table->rowCount(), 3);
+    }
+
+    void borrowFailureDoesNotEmitSignal()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Librarian, 10000));
+
+        QSignalSpy spy(&page, &BorrowPage::loansChanged);
+        const auto result = page.borrow(1, 1001); // 张三已经借了 1001
+
+        QVERIFY(!result.ok);
+        QCOMPARE(spy.count(), 0);
+        QCOMPARE(env.books.at(0).available, 2);
+    }
+};
+
+QTEST_MAIN(BorrowPageTest)
+#include "borrow_page_test.moc"

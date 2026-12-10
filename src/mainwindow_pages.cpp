@@ -128,29 +128,3 @@ QWidget *MainWindow::workersPage()
     refreshWorkers();
     return p;
 }
-
-QWidget *MainWindow::loansPage() {
-    auto *p = new QWidget;
-    auto *v = new QVBoxLayout(p);
-    auto *h = new QHBoxLayout;
-    borrowReader = new QLineEdit;
-    borrowBookEdit = new QLineEdit;
-    borrowReader->setPlaceholderText("读者编号");
-    borrowBookEdit->setPlaceholderText("图书编号");
-
-    auto *borrow = MainWindowUi::createButton("借书");
-    auto *returnButton = MainWindowUi::createButton("还书");
-    auto *refresh = MainWindowUi::createButton("刷新");
-    h->addWidget(borrowReader); h->addWidget(borrowBookEdit);
-    h->addWidget(borrow); h->addWidget(returnButton); h->addWidget(refresh);
-    h->addStretch();
-    v->addLayout(h);
-
-    loanTable = MainWindowUi::createTable({"读者", "图书", "借书日期", "应还日期", "状态"});
-    v->addWidget(loanTable);
-    connect(borrow, &QPushButton::clicked, this, &MainWindow::borrowBook);
-    connect(returnButton, &QPushButton::clicked, this, &MainWindow::returnBook);
-    connect(refresh, &QPushButton::clicked, this, &MainWindow::refreshLoans);
-    refreshLoans();
-    return p;
-}

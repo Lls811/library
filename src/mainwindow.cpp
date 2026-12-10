@@ -25,7 +25,8 @@
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), bookService(books, kinds), kindService(kinds, books),
       userService(readers, workers), workerService(workers, readers),
-      statisticsService(books, loans, readers, workers)
+      statisticsService(books, loans, readers, workers),
+      borrowService(books, loans, reservations, readers, &informationService)
 {
     // 构造阶段只完成数据准备和登录页创建，主页面在登录成功后按需创建。
     resize(1100, 700);
@@ -40,7 +41,7 @@ void MainWindow::loadData()
         statusBar()->showMessage("数据库连接失败：" + database.lastError(), 30000);
         return;
     }
-    if (!database.load(books, readers, loans, kinds, nextBookId, nextReaderId)) {
+    if (!database.load(books, readers, loans, reservations, kinds, nextBookId, nextReaderId)) {
         statusBar()->showMessage("业务数据加载失败：" + database.lastError(), 10000);
         return;
     }
@@ -63,7 +64,7 @@ void MainWindow::saveData()
         statusBar()->showMessage("数据库不可用，修改仅保存在当前运行中。", 8000);
         return;
     }
-    if (!database.save(books, readers, loans, kinds)
+    if (!database.save(books, readers, loans, reservations, kinds)
         || !database.saveUserAccounts(readers, workers)) {
         statusBar()->showMessage("数据保存失败：" + database.lastError(), 10000);
     }
@@ -144,7 +145,8 @@ void MainWindow::buildMainPage() {
     addPage(QStringLiteral("图书管理"), bookManagementPage);
     kindPage = new Library::Team1::KindPage(kindService);
     addPage(QStringLiteral("分类管理"), kindPage);
-    addPage(QStringLiteral("借阅管理"), loansPage());
+    borrowPage = new Library::Team2::BorrowPage(borrowService);
+    addPage(QStringLiteral("借阅管理"), borrowPage);
     addPage(QStringLiteral("读者管理"), readersPage());
     addPage(QStringLiteral("馆员管理"), workersPage());
     addPage(QStringLiteral("统计看板"), new Library::Team4::StatisticsPage(&statisticsService));
@@ -181,6 +183,9 @@ void MainWindow::buildMainPage() {
         QWidget *current = mainContent->currentWidget();
         if (current == mainPages.value(0)) {
             refreshDashboard();
+        }
+        if (current == borrowPage) {
+            borrowPage->refresh();
         }
         if (auto *page = qobject_cast<Library::Team4::StatisticsPage *>(current)) {
             page->refresh();
@@ -223,6 +228,19 @@ void MainWindow::buildMainPage() {
     });
     connect(kindPage, &Library::Team1::KindPage::statusMessage, this,
             [this](const QString &message) { statusBar()->showMessage(message, 5000); });
+    // 借阅记录/预约变化后统一落库，并刷新图书库存、首页概览和借阅页自身。
+    connect(borrowPage, &Library::Team2::BorrowPage::loansChanged, this, [this] {
+        saveData();
+        refreshBooks();
+        refreshDashboard();
+    });
+    connect(borrowPage, &Library::Team2::BorrowPage::reservationsChanged, this, [this] {
+        saveData();
+    });
+    connect(borrowPage, &Library::Team2::BorrowPage::statusMessage, this,
+            [this](const QString &message) { statusBar()->showMessage(message, 5000); });
+    connect(borrowPage, &Library::Team2::BorrowPage::auditRequested, this,
+            [this](const QString &action, const QString &detail) { audit(action, detail); });
     connect(detailPage, &Library::Team1::BookDetailPage::backRequested, this, [this] {
         navigation->setCurrentRow(1);
         mainContent->setCurrentWidget(catalogPage);
@@ -242,15 +260,19 @@ void MainWindow::buildMainPage() {
                                             999999, 1, &accepted);
             if (!accepted) return;
         }
-        const auto dueDate = QDate::currentDate().addDays(30);
+        // 借期来自“系统设置”，不再硬编码 30 天。
+        const auto dueDate = QDate::currentDate().addDays(borrowService.rules().loanDays);
         const auto confirmation = QMessageBox::question(
             this, QStringLiteral("确认借阅"),
             QStringLiteral("预计归还日期：%1\n确认办理借阅？")
                 .arg(dueDate.toString(QStringLiteral("yyyy-MM-dd"))));
         if (confirmation != QMessageBox::Yes) return;
-        borrowReader->setText(QString::number(readerId));
-        borrowBookEdit->setText(QString::number(bookId));
-        borrowBook();
+        const auto result = borrowPage->borrow(readerId, bookId);
+        if (!result.ok) {
+            error(result.message);
+            return;
+        }
+        statusBar()->showMessage(result.message, 5000);
         catalogPage->refresh();
         detailPage->showBook(bookId);
     });

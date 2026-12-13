@@ -52,17 +52,32 @@ BooksPage::BooksPage(const QList<Book> &books, QWidget *parent)
     searchEdit->setClearButtonEnabled(true);
     searchEdit->setPlaceholderText(QStringLiteral("搜索书名、作者、出版社或 ISBN"));
     categoryFilter = new QComboBox;
+    categoryFilter->setObjectName(QStringLiteral("categoryFilter"));
     categoryFilter->setMinimumWidth(150);
+    availabilityFilter = new QComboBox;
+    availabilityFilter->setObjectName(QStringLiteral("availabilityFilter"));
+    availabilityFilter->addItem(QStringLiteral("全部库存"), 0);
+    availabilityFilter->addItem(QStringLiteral("当前可借"), 1);
+    availabilityFilter->addItem(QStringLiteral("暂不可借"), 2);
     auto *viewButton = new QPushButton(QStringLiteral("切换列表视图"));
     filters->addWidget(searchEdit, 1);
     filters->addWidget(categoryFilter);
+    filters->addWidget(availabilityFilter);
     filters->addWidget(viewButton);
     root->addLayout(filters);
+
+    resultSummary = new QLabel;
+    resultSummary->setObjectName(QStringLiteral("resultSummary"));
+    resultSummary->setAlignment(Qt::AlignRight);
+    root->addWidget(resultSummary);
 
     emptyState = new QLabel(QStringLiteral("没有找到符合条件的图书"));
     emptyState->setObjectName(QStringLiteral("emptyState"));
     emptyState->setAlignment(Qt::AlignCenter);
     root->addWidget(emptyState, 1);
+    clearFiltersButton = new QPushButton(QStringLiteral("清除筛选条件"));
+    clearFiltersButton->setObjectName(QStringLiteral("clearFiltersButton"));
+    root->addWidget(clearFiltersButton, 0, Qt::AlignHCenter);
 
     bookList = new QListWidget;
     bookList->setObjectName(QStringLiteral("bookCatalog"));
@@ -77,6 +92,13 @@ BooksPage::BooksPage(const QList<Book> &books, QWidget *parent)
     connect(searchEdit, &QLineEdit::textChanged, this, &BooksPage::refresh);
     connect(categoryFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &BooksPage::refresh);
+    connect(availabilityFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &BooksPage::refresh);
+    connect(clearFiltersButton, &QPushButton::clicked, this, [this] {
+        searchEdit->clear();
+        categoryFilter->setCurrentIndex(0);
+        availabilityFilter->setCurrentIndex(0);
+    });
     connect(viewButton, &QPushButton::clicked, this, [this, viewButton] {
         listMode = !listMode;
         viewButton->setText(listMode ? QStringLiteral("切换卡片视图")
@@ -97,6 +119,7 @@ void BooksPage::refresh()
 {
     const QString query = searchEdit->text().trimmed();
     const QString selectedCategory = categoryFilter->currentData().toString();
+    const int selectedAvailability = availabilityFilter->currentData().toInt();
     QSet<QString> categories;
     for (const auto &book : books) {
         if (!book.archived && !book.category.trimmed().isEmpty()) {
@@ -131,6 +154,12 @@ void BooksPage::refresh()
         if (!category.isEmpty() && book.category != category) {
             continue;
         }
+        if (selectedAvailability == 1 && book.available <= 0) {
+            continue;
+        }
+        if (selectedAvailability == 2 && book.available > 0) {
+            continue;
+        }
         matches.append(book);
     }
     std::sort(matches.begin(), matches.end(), [](const Book &left, const Book &right) {
@@ -154,6 +183,12 @@ void BooksPage::refresh()
         item->setToolTip(QStringLiteral("点击查看《%1》详情").arg(book.title));
     }
 
+    const bool filtersApplied = !query.isEmpty() || !category.isEmpty()
+                                || selectedAvailability != 0;
+    resultSummary->setText(QStringLiteral("找到 %1 本图书").arg(matches.size()));
+    emptyState->setText(filtersApplied
+                            ? QStringLiteral("没有找到符合条件的图书")
+                            : QStringLiteral("当前没有可浏览的图书"));
     bookList->setViewMode(listMode ? QListView::ListMode : QListView::IconMode);
     bookList->setIconSize(listMode ? QSize(56, 76) : QSize(120, 156));
     bookList->setGridSize(listMode ? QSize() : QSize(230, 280));
@@ -161,6 +196,7 @@ void BooksPage::refresh()
     bookList->setWrapping(!listMode);
     bookList->setVisible(!matches.isEmpty());
     emptyState->setVisible(matches.isEmpty());
+    clearFiltersButton->setVisible(matches.isEmpty() && filtersApplied);
 }
 
 void BooksPage::setCategoryFilter(const QString &category)

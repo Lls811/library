@@ -1,6 +1,5 @@
 #include "mainwindow.h"
-#include <QFormLayout>
-#include <QGroupBox>
+#include <QGridLayout>
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -10,20 +9,24 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include "mainwindow_ui.h"
-#include "mainwindow_ui.h"
 
 QWidget *MainWindow::readersPage() {
     auto *p = new QWidget;
     auto *v = new QVBoxLayout(p);
+    auto *title = new QLabel(QStringLiteral("读者管理"));
+    title->setObjectName(QStringLiteral("pageTitle"));
+    v->addWidget(title);
+
     auto *searchRow = new QHBoxLayout;
     readerSearch = new QLineEdit;
+    readerSearch->setClearButtonEnabled(true);
     readerSearch->setPlaceholderText("按姓名、类别、电话或账号搜索");
-    auto *query = MainWindowUi::createButton("查询");
     searchRow->addWidget(readerSearch, 1);
-    searchRow->addWidget(query);
     v->addLayout(searchRow);
 
-    auto *h = new QHBoxLayout;
+    auto *form = new QGridLayout;
+    form->setHorizontalSpacing(10);
+    form->setVerticalSpacing(8);
     readerNameEdit = new QLineEdit;
     readerTypeEdit = new QLineEdit;
     readerPhoneEdit = new QLineEdit;
@@ -41,13 +44,20 @@ QWidget *MainWindow::readersPage() {
     auto *enabled = MainWindowUi::createButton("启用/停用");
     auto *blacklist = MainWindowUi::createButton("黑名单");
     auto *changePassword = MainWindowUi::createButton("修改密码");
-    h->addWidget(readerNameEdit); h->addWidget(readerTypeEdit);
-    h->addWidget(readerPhoneEdit); h->addWidget(readerUsernameEdit);
-    h->addWidget(readerPasswordEdit);
-    h->addWidget(add); h->addWidget(edit);
-    v->addLayout(h);
+    form->addWidget(readerNameEdit, 0, 0);
+    form->addWidget(readerTypeEdit, 0, 1);
+    form->addWidget(readerPhoneEdit, 0, 2);
+    form->addWidget(readerUsernameEdit, 1, 0, 1, 2);
+    form->addWidget(readerPasswordEdit, 1, 2);
+    v->addLayout(form);
 
     auto *actions = new QHBoxLayout;
+    actions->addWidget(add);
+    edit->setEnabled(false);
+    enabled->setEnabled(false);
+    blacklist->setEnabled(false);
+    changePassword->setEnabled(false);
+    actions->addWidget(edit);
     actions->addWidget(enabled);
     actions->addWidget(blacklist);
     actions->addWidget(changePassword);
@@ -57,13 +67,20 @@ QWidget *MainWindow::readersPage() {
     readerTable = MainWindowUi::createTable(
         {"编号", "姓名", "类别", "电话", "账号", "状态", "黑名单", "最后登录"});
     v->addWidget(readerTable);
+    connect(readerSearch, &QLineEdit::textChanged, this, &MainWindow::refreshReaders);
     connect(add, &QPushButton::clicked, this, &MainWindow::addReader);
     connect(edit, &QPushButton::clicked, this, &MainWindow::editReader);
-    connect(query, &QPushButton::clicked, this, &MainWindow::refreshReaders);
-    connect(readerSearch, &QLineEdit::returnPressed, this, &MainWindow::refreshReaders);
     connect(enabled, &QPushButton::clicked, this, &MainWindow::toggleReaderEnabled);
     connect(blacklist, &QPushButton::clicked, this, &MainWindow::toggleReaderBlacklist);
     connect(changePassword, &QPushButton::clicked, this, &MainWindow::changeReaderPassword);
+    connect(readerTable, &QTableWidget::itemSelectionChanged, this, [this, edit, enabled,
+                                                                     blacklist, changePassword] {
+        const bool selected = readerTable->currentRow() >= 0;
+        edit->setEnabled(selected);
+        enabled->setEnabled(selected);
+        blacklist->setEnabled(selected);
+        changePassword->setEnabled(selected);
+    });
     refreshReaders();
     return p;
 }
@@ -72,15 +89,20 @@ QWidget *MainWindow::workersPage()
 {
     auto *p = new QWidget;
     auto *v = new QVBoxLayout(p);
+    auto *title = new QLabel(QStringLiteral("馆员管理"));
+    title->setObjectName(QStringLiteral("pageTitle"));
+    v->addWidget(title);
+
     auto *searchRow = new QHBoxLayout;
     workerSearch = new QLineEdit;
+    workerSearch->setClearButtonEnabled(true);
     workerSearch->setPlaceholderText("按工号、姓名、电话或账号搜索");
-    auto *query = MainWindowUi::createButton("查询");
     searchRow->addWidget(workerSearch, 1);
-    searchRow->addWidget(query);
     v->addLayout(searchRow);
 
-    auto *form = new QHBoxLayout;
+    auto *form = new QGridLayout;
+    form->setHorizontalSpacing(10);
+    form->setVerticalSpacing(8);
     workerNoEdit = new QLineEdit;
     workerNameEdit = new QLineEdit;
     workerPhoneEdit = new QLineEdit;
@@ -97,19 +119,22 @@ QWidget *MainWindow::workersPage()
     workerRoleEdit->addItem("管理员", static_cast<int>(Library::WorkerRole::Administrator));
     workerRoleEdit->addItem("统计员", static_cast<int>(Library::WorkerRole::Statistician));
     auto *add = MainWindowUi::createButton("新增馆员");
-    form->addWidget(workerNoEdit);
-    form->addWidget(workerNameEdit);
-    form->addWidget(workerPhoneEdit);
-    form->addWidget(workerUsernameEdit);
-    form->addWidget(workerPasswordEdit);
-    form->addWidget(workerRoleEdit);
-    form->addWidget(add);
+    form->addWidget(workerNoEdit, 0, 0);
+    form->addWidget(workerNameEdit, 0, 1);
+    form->addWidget(workerPhoneEdit, 0, 2);
+    form->addWidget(workerUsernameEdit, 1, 0);
+    form->addWidget(workerPasswordEdit, 1, 1);
+    form->addWidget(workerRoleEdit, 1, 2);
     v->addLayout(form);
 
     auto *actions = new QHBoxLayout;
+    actions->addWidget(add);
     auto *edit = MainWindowUi::createButton("编辑");
     auto *enabled = MainWindowUi::createButton("启用/停用");
     auto *changePassword = MainWindowUi::createButton("修改密码");
+    edit->setEnabled(false);
+    enabled->setEnabled(false);
+    changePassword->setEnabled(false);
     actions->addWidget(edit);
     actions->addWidget(enabled);
     actions->addWidget(changePassword);
@@ -119,12 +144,18 @@ QWidget *MainWindow::workersPage()
     workerTable = MainWindowUi::createTable(
         {"编号", "工号", "姓名", "电话", "账号", "角色", "状态", "最后登录"});
     v->addWidget(workerTable);
-    connect(query, &QPushButton::clicked, this, &MainWindow::refreshWorkers);
-    connect(workerSearch, &QLineEdit::returnPressed, this, &MainWindow::refreshWorkers);
+    connect(workerSearch, &QLineEdit::textChanged, this, &MainWindow::refreshWorkers);
     connect(add, &QPushButton::clicked, this, &MainWindow::addWorker);
     connect(edit, &QPushButton::clicked, this, &MainWindow::editWorker);
     connect(enabled, &QPushButton::clicked, this, &MainWindow::toggleWorkerEnabled);
     connect(changePassword, &QPushButton::clicked, this, &MainWindow::changeWorkerPassword);
+    connect(workerTable, &QTableWidget::itemSelectionChanged, this, [this, edit, enabled,
+                                                                     changePassword] {
+        const bool selected = workerTable->currentRow() >= 0;
+        edit->setEnabled(selected);
+        enabled->setEnabled(selected);
+        changePassword->setEnabled(selected);
+    });
     refreshWorkers();
     return p;
 }

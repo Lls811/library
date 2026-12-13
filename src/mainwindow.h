@@ -67,6 +67,7 @@ private:
     QListWidget *navigation = nullptr;
     QStackedWidget *mainContent = nullptr;
     QLabel *dashboardValues[4] = {nullptr, nullptr, nullptr, nullptr};
+    QLabel *dashboardCaptions[4] = {nullptr, nullptr, nullptr, nullptr};
     QListWidget *dashboardLatest = nullptr;
     QListWidget *dashboardCategories = nullptr;
     QToolButton *profileButton = nullptr;

@@ -373,21 +373,63 @@ QWidget *MainWindow::dashboardPage()
     root->setContentsMargins(24, 20, 24, 20);
     root->setSpacing(18);
 
+    const auto session = appContext.session();
     auto *title = new QLabel(QStringLiteral("图书馆概览"));
     title->setObjectName(QStringLiteral("pageTitle"));
+    const QString displayName = session.displayName.isEmpty()
+                                    ? session.username
+                                    : session.displayName;
+    title->setText(session.role == Library::WorkerRole::Reader
+                       ? QStringLiteral("欢迎回来，%1").arg(displayName)
+                       : QStringLiteral("今日工作台"));
     root->addWidget(title);
 
-    auto *metrics = new QGridLayout;
-    const QStringList captions = {
-        QStringLiteral("馆藏册数"), QStringLiteral("当前可借"),
-        QStringLiteral("今日借阅"), QStringLiteral("读者数量")
+    auto *subtitle = new QLabel(
+        session.role == Library::WorkerRole::Reader
+            ? QStringLiteral("查看个人借阅进度，或继续发现感兴趣的图书。")
+            : QStringLiteral("常用任务和馆藏概况一目了然。"));
+    subtitle->setStyleSheet(QStringLiteral("color:#6B7778;"));
+    root->addWidget(subtitle);
+
+    auto *quickActions = new QHBoxLayout;
+    auto addQuickAction = [this, quickActions](const QString &text, int row, bool primary) {
+        auto *button = new QPushButton(text);
+        if (primary) {
+            button->setObjectName(QStringLiteral("primaryButton"));
+        }
+        quickActions->addWidget(button);
+        connect(button, &QPushButton::clicked, this,
+                [this, row] { navigation->setCurrentRow(row); });
     };
+    if (session.role == Library::WorkerRole::Reader) {
+        addQuickAction(QStringLiteral("查找图书"), 1, true);
+        addQuickAction(QStringLiteral("查看我的借阅"), 4, false);
+    } else if (session.role == Library::WorkerRole::Statistician) {
+        addQuickAction(QStringLiteral("图书目录"), 1, true);
+        addQuickAction(QStringLiteral("统计看板"), 7, false);
+    } else {
+        addQuickAction(QStringLiteral("图书目录"), 1, true);
+        addQuickAction(QStringLiteral("图书管理"), 2, false);
+        addQuickAction(QStringLiteral("借阅管理"), 4, false);
+        addQuickAction(QStringLiteral("读者管理"), 5, false);
+    }
+    quickActions->addStretch();
+    root->addLayout(quickActions);
+
+    auto *metrics = new QGridLayout;
+    const bool readerSession = session.role == Library::WorkerRole::Reader;
+    const QStringList captions = readerSession
+        ? QStringList{QStringLiteral("当前借阅"), QStringLiteral("即将到期"),
+                      QStringLiteral("逾期未还"), QStringLiteral("当前可借")}
+        : QStringList{QStringLiteral("馆藏册数"), QStringLiteral("当前可借"),
+                      QStringLiteral("今日借阅"), QStringLiteral("读者数量")};
     for (int column = 0; column < captions.size(); ++column) {
         auto *card = new QFrame;
         card->setStyleSheet(QStringLiteral(
             "QFrame{background:white;border:1px solid #E5E1D8;border-radius:12px;}"));
         auto *layout = new QVBoxLayout(card);
         auto *caption = new QLabel(captions.at(column));
+        dashboardCaptions[column] = caption;
         dashboardValues[column] = new QLabel(QStringLiteral("0"));
         dashboardValues[column]->setStyleSheet(
             QStringLiteral("font-size:26px;font-weight:700;color:#1F3A44;"));
@@ -446,10 +488,34 @@ void MainWindow::refreshDashboard()
             ++todaysLoans;
         }
     }
-    dashboardValues[0]->setText(QString::number(totalCopies));
-    dashboardValues[1]->setText(QString::number(availableCopies));
-    dashboardValues[2]->setText(QString::number(todaysLoans));
-    dashboardValues[3]->setText(QString::number(readers.size()));
+    const auto session = appContext.session();
+    if (session.role == Library::WorkerRole::Reader) {
+        int activeLoans = 0;
+        int dueSoon = 0;
+        int overdue = 0;
+        const QDate today = QDate::currentDate();
+        for (const auto &loan : loans) {
+            if (loan.readerId != session.userId || loan.returned) {
+                continue;
+            }
+            ++activeLoans;
+            if (loan.dueDate < today) {
+                ++overdue;
+            } else if (loan.dueDate <= today.addDays(7)) {
+                ++dueSoon;
+            }
+        }
+        dashboardValues[0]->setText(QString::number(activeLoans));
+        dashboardValues[1]->setText(QString::number(dueSoon));
+        dashboardValues[2]->setText(QString::number(overdue));
+        dashboardValues[3]->setText(QString::number(availableCopies));
+        dashboardCaptions[1]->setToolTip(QStringLiteral("应还日期在未来 7 天内的在借记录"));
+    } else {
+        dashboardValues[0]->setText(QString::number(totalCopies));
+        dashboardValues[1]->setText(QString::number(availableCopies));
+        dashboardValues[2]->setText(QString::number(todaysLoans));
+        dashboardValues[3]->setText(QString::number(readers.size()));
+    }
 
     QMap<QString, int> categoryCounts;
     for (const auto &book : books) {

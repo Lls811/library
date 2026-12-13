@@ -90,28 +90,41 @@ void BorrowPage::buildUi()
     statusFilter->addItem(QStringLiteral("已逾期"), 2);
     statusFilter->addItem(QStringLiteral("已归还"), 3);
     auto *refreshButton = makeButton(QStringLiteral("刷新"));
+    auto *clearFiltersButton = makeButton(QStringLiteral("清除筛选"));
+    clearFiltersButton->setObjectName(QStringLiteral("clearLoanFilters"));
     filterRow->addWidget(searchEdit, 1);
     filterRow->addWidget(statusFilter);
     filterRow->addWidget(refreshButton);
+    filterRow->addWidget(clearFiltersButton);
 
     auto *borrowRow = new QHBoxLayout;
-    readerSelectorLabel = new QLabel(QStringLiteral("读者"));
+    readerSelectorLabel = new QLabel(QStringLiteral("选择读者"));
     readerCombo = new QComboBox;
     readerCombo->setObjectName(QStringLiteral("readerCombo"));
     readerCombo->setMinimumWidth(160);
-    bookSelectorLabel = new QLabel(QStringLiteral("图书"));
+    readerCombo->setEditable(true);
+    readerCombo->setInsertPolicy(QComboBox::NoInsert);
+    bookSelectorLabel = new QLabel(QStringLiteral("选择图书"));
     bookCombo = new QComboBox;
     bookCombo->setObjectName(QStringLiteral("bookCombo"));
     bookCombo->setMinimumWidth(240);
-    borrowButton = makeButton(QStringLiteral("借书"));
+    bookCombo->setEditable(true);
+    bookCombo->setInsertPolicy(QComboBox::NoInsert);
+    borrowButton = makeButton(QStringLiteral("办理借阅"));
     borrowButton->setObjectName(QStringLiteral("primaryButton"));
-    returnButton = makeButton(QStringLiteral("还书"));
-    renewButton = makeButton(QStringLiteral("续借"));
     borrowRow->addWidget(readerSelectorLabel);
     borrowRow->addWidget(readerCombo, 1);
     borrowRow->addWidget(bookSelectorLabel);
     borrowRow->addWidget(bookCombo, 2);
     borrowRow->addWidget(borrowButton);
+
+    auto *selectedActions = new QHBoxLayout;
+    selectedActions->addWidget(new QLabel(QStringLiteral("所选借阅记录：")));
+    returnButton = makeButton(QStringLiteral("归还所选记录"));
+    renewButton = makeButton(QStringLiteral("续借所选记录"));
+    selectedActions->addWidget(returnButton);
+    selectedActions->addWidget(renewButton);
+    selectedActions->addStretch();
     borrowRow->addWidget(returnButton);
     borrowRow->addWidget(renewButton);
 
@@ -125,6 +138,7 @@ void BorrowPage::buildUi()
 
     loanLayout->addLayout(filterRow);
     loanLayout->addLayout(borrowRow);
+    loanLayout->addLayout(selectedActions);
     loanLayout->addWidget(loanTable, 1);
     loanLayout->addWidget(summaryLabel);
     tabs->addTab(loanTab, QStringLiteral("借阅记录"));
@@ -165,6 +179,10 @@ void BorrowPage::buildUi()
     tabs->addTab(reservationTab, QStringLiteral("预约队列"));
 
     connect(refreshButton, &QPushButton::clicked, this, &BorrowPage::refresh);
+    connect(clearFiltersButton, &QPushButton::clicked, this, [this] {
+        searchEdit->clear();
+        statusFilter->setCurrentIndex(0);
+    });
     connect(searchEdit, &QLineEdit::textChanged, this, &BorrowPage::refreshLoanTable);
     connect(statusFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &BorrowPage::refreshLoanTable);
@@ -312,10 +330,16 @@ void BorrowPage::refreshLoanTable()
     }
 
     const int filterId = readerMode() ? currentReaderId() : 0;
-    summaryLabel->setText(QStringLiteral("当前借出 %1 册 · 逾期 %2 条 · 列表 %3 条")
-                              .arg(service.activeLoanCount(filterId))
-                              .arg(service.overdueLoanCount(filterId))
-                              .arg(count));
+    if (count == 0) {
+        summaryLabel->setText(query.keyword.trimmed().isEmpty() && query.status == 0
+                                  ? QStringLiteral("暂无借阅记录。")
+                                  : QStringLiteral("没有符合筛选条件的记录；可清除关键词或选择“全部状态”。"));
+    } else {
+        summaryLabel->setText(QStringLiteral("当前借出 %1 册 · 逾期 %2 条 · 列表 %3 条")
+                                  .arg(service.activeLoanCount(filterId))
+                                  .arg(service.overdueLoanCount(filterId))
+                                  .arg(count));
+    }
 
     if (count > 0 && loanTable->currentRow() < 0) {
         loanTable->selectRow(0);

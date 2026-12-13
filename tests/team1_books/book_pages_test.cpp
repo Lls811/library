@@ -43,8 +43,15 @@ private slots:
 
         Library::Team1::BooksPage catalog(books);
         auto *list = catalog.findChild<QListWidget *>(QStringLiteral("bookCatalog"));
+        auto *emptyState = catalog.findChild<QLabel *>(QStringLiteral("emptyState"));
+        auto *clearFilters = catalog.findChild<QPushButton *>(
+            QStringLiteral("clearFiltersButton"));
         QVERIFY(list);
+        QVERIFY(emptyState);
+        QVERIFY(clearFilters);
         QCOMPARE(list->count(), 0);
+        QCOMPARE(emptyState->text(), QStringLiteral("当前没有可浏览的图书"));
+        QVERIFY(clearFilters->isHidden());
 
         Library::Team1::BookDetailPage detail(books);
         QVERIFY(!detail.showBook(1));
@@ -67,6 +74,38 @@ private slots:
         search->setText(QStringLiteral("不存在"));
         QCOMPARE(list->count(), 0);
         QVERIFY(!page.findChild<QLabel *>(QStringLiteral("emptyState"))->isHidden());
+    }
+
+    void availabilityFilterAndClearFiltersGuideCatalogSearch()
+    {
+        QList<Book> books{
+            {1, QStringLiteral("可借书"), QStringLiteral("作者"), QStringLiteral("文学"), 2, 1},
+            {2, QStringLiteral("借出书"), QStringLiteral("作者"), QStringLiteral("科幻"), 1, 0}
+        };
+        Library::Team1::BooksPage page(books);
+        auto *list = page.findChild<QListWidget *>(QStringLiteral("bookCatalog"));
+        auto *availability = page.findChild<QComboBox *>(QStringLiteral("availabilityFilter"));
+        auto *search = page.findChild<QLineEdit *>();
+        auto *clear = page.findChild<QPushButton *>(QStringLiteral("clearFiltersButton"));
+        auto *summary = page.findChild<QLabel *>(QStringLiteral("resultSummary"));
+
+        QVERIFY(list);
+        QVERIFY(availability);
+        QVERIFY(search);
+        QVERIFY(clear);
+        QVERIFY(summary);
+        availability->setCurrentIndex(1);
+        QCOMPARE(list->count(), 1);
+        QCOMPARE(list->item(0)->data(Qt::UserRole).toInt(), 1);
+        QCOMPARE(summary->text(), QStringLiteral("找到 1 本图书"));
+
+        search->setText(QStringLiteral("不存在"));
+        QCOMPARE(list->count(), 0);
+        QVERIFY(!clear->isHidden());
+        clear->click();
+        QCOMPARE(list->count(), 2);
+        QCOMPARE(availability->currentData().toInt(), 0);
+        QVERIFY(search->text().isEmpty());
     }
 
     void detailDisplaysMetadataAndHandlesUnavailableBooks()

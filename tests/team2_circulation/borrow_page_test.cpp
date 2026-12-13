@@ -1,6 +1,9 @@
 #include <QtTest>
 
 #include <QComboBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTableWidget>
 
@@ -93,6 +96,29 @@ private slots:
         QVERIFY(combo != nullptr);
         QCOMPARE(combo->count(), 1);
         QCOMPARE(combo->itemData(0).toInt(), 1002);
+    }
+
+    void clearLoanFiltersRestoresRecordsAndExplainsEmptyResults()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Librarian, 10000));
+
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        auto *filter = page.findChild<QComboBox *>(QStringLiteral("statusFilter"));
+        auto *summary = page.findChild<QLabel *>(QStringLiteral("loanSummary"));
+        auto *clear = page.findChild<QPushButton *>(QStringLiteral("clearLoanFilters"));
+        QVERIFY(table);
+        QVERIFY(filter);
+        QVERIFY(summary);
+        QVERIFY(clear);
+
+        filter->setCurrentIndex(3);
+        QCOMPARE(table->rowCount(), 0);
+        QVERIFY(summary->text().contains(QStringLiteral("没有符合筛选条件")));
+        clear->click();
+        QCOMPARE(filter->currentData().toInt(), 0);
+        QCOMPARE(table->rowCount(), 2);
     }
 
     void borrowEmitsChangedSignalAndRefreshesTable()

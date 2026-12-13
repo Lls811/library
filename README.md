@@ -6,7 +6,7 @@ Books Management System - 五人分工任务书
 
 主窗口实现按职责拆分在 `src/mainwindow*.cpp`：`mainwindow.cpp` 负责启动、数据准备与主导航；`mainwindow_auth.cpp` 负责登录会话；`mainwindow_pages.cpp` 构建读者、馆员和借阅页面；`mainwindow_books.cpp` 只负责刷新图书目录及管理页；`mainwindow_users.cpp` 和 `mainwindow_circulation.cpp` 分别负责用户/馆员和借还流程。图书 CRUD 与分类职责位于 `src/team1_books/`。共享控件工厂位于 `src/mainwindow_ui.h`。
 
-登录后可从主界面右上角进入个人中心，查看当前姓名、账号和身份，并执行本人密码修改或退出登录；本版本不提供绑定手机号的修改功能。
+登录后可从右上角个人中心查看账号与身份并修改本人密码或退出登录。首页按读者/馆员角色展示相关概况和快捷入口；图书目录支持库存状态筛选及一键清除筛选，借阅列表支持组合筛选、可搜索选择框和所选记录操作。本版本不提供绑定手机号的修改功能。
 
 MySQL 建库、示例数据导入和运行时连接配置请参阅 [docs/mysql_setup.md](./docs/mysql_setup.md)。应用凭据必须通过环境变量配置；程序不再回退到内置的演示数据。
 

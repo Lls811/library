@@ -9,6 +9,7 @@ class QListWidget;
 class QLineEdit;
 class QComboBox;
 class QLabel;
+class QPushButton;
 
 namespace Library::Team1 {
 
@@ -27,8 +28,11 @@ private:
     const QList<Book> &books;
     QLineEdit *searchEdit = nullptr;
     QComboBox *categoryFilter = nullptr;
+    QComboBox *availabilityFilter = nullptr;
     QListWidget *bookList = nullptr;
     QLabel *emptyState = nullptr;
+    QLabel *resultSummary = nullptr;
+    QPushButton *clearFiltersButton = nullptr;
     bool listMode = false;
 };
 

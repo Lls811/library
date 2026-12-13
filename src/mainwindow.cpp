@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "mainwindow_ui.h"
+#include <QAction>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QDate>
@@ -11,9 +12,11 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMap>
+#include <QMenu>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <algorithm>
@@ -31,6 +34,45 @@ MainWindow::MainWindow(QWidget *parent)
     // 构造阶段只完成数据准备和登录页创建，主页面在登录成功后按需创建。
     resize(1100, 700);
     setWindowTitle("Books Management System");
+    setStyleSheet(QStringLiteral(
+        "QMainWindow,#mainShell{background:#F7F5F0;color:#24363B;}"
+        "QToolTip{background:#24363B;color:white;border:0;padding:5px 8px;}"
+        "QListWidget#sideNav,QStackedWidget#pageContent{background:#FFFFFF;"
+        "border:1px solid #E5E1D8;border-radius:12px;}"
+        "QListWidget#sideNav{padding:10px;}"
+        "QListWidget#sideNav::item{padding:12px 14px;border-radius:8px;}"
+        "QListWidget#sideNav::item:hover{background:#F0EDE6;}"
+        "QListWidget#sideNav::item:selected{background:#1F3A44;color:white;}"
+        "QLineEdit,QComboBox,QDateEdit,QSpinBox,QDoubleSpinBox,QTextEdit,QPlainTextEdit{"
+        "min-height:34px;padding:2px 8px;border:1px solid #D9D5CC;"
+        "border-radius:8px;background:white;}"
+        "QLineEdit:focus,QComboBox:focus,QDateEdit:focus,QSpinBox:focus,"
+        "QDoubleSpinBox:focus,QTextEdit:focus,QPlainTextEdit:focus{border:1px solid #56877D;}"
+        "QPushButton{min-height:34px;padding:2px 12px;border:1px solid #D9D5CC;"
+        "border-radius:8px;background:white;color:#1F3A44;}"
+        "QPushButton:hover{background:#F0EDE6;}"
+        "QPushButton:disabled{color:#9A9A94;background:#F2F1EC;}"
+        "QPushButton#primaryButton{background:#1F3A44;color:white;border:0;}"
+        "QPushButton#primaryButton:hover{background:#2E515A;}"
+        "QToolButton#profileButton{min-height:36px;padding:2px 12px;border:1px solid #D9D5CC;"
+        "border-radius:8px;background:white;color:#1F3A44;font-weight:600;}"
+        "QToolButton#profileButton:hover{background:#F0EDE6;}"
+        "QFrame#loginPanel{background:white;border:1px solid #E5E1D8;border-radius:14px;}"
+        "QMenu{background:white;border:1px solid #E5E1D8;padding:6px;}"
+        "QMenu::item{padding:8px 24px;border-radius:4px;}"
+        "QMenu::item:selected{background:#F0EDE6;color:#1F3A44;}"
+        "QMenu::item:disabled{color:#59656A;}"
+        "QMenu::separator{height:1px;margin:5px 8px;background:#E5E1D8;}"
+        "QTableWidget{background:white;border:1px solid #E5E1D8;gridline-color:#EEEAE3;}"
+        "QTableWidget::item{padding:6px;}"
+        "QTableWidget::item:selected{background:#DCE8E4;color:#1F3A44;}"
+        "QHeaderView::section{background:#F2F1EC;color:#34484D;padding:8px;"
+        "border:0;border-bottom:1px solid #E5E1D8;font-weight:600;}"
+        "QLabel#pageTitle,QLabel#bookTitle{font-size:24px;font-weight:700;color:#1F3A44;}"
+        "QGroupBox{font-weight:600;border:1px solid #E5E1D8;border-radius:10px;"
+        "margin-top:12px;padding-top:10px;}"
+        "QGroupBox::title{subcontrol-origin:margin;left:12px;padding:0 4px;color:#1F3A44;}"
+    ));
     loadData();
     buildLoginPage();
 }
@@ -74,15 +116,29 @@ void MainWindow::buildLoginPage() {
     pages = new QStackedWidget(this);
     setCentralWidget(pages);
     auto *p = new QWidget;
-    auto *v = new QVBoxLayout(p);
-    v->setContentsMargins(260, 100, 260, 100);
-    auto *title = new QLabel("Books Management System");
+    auto *root = new QVBoxLayout(p);
+    root->setContentsMargins(24, 36, 24, 36);
+    root->addStretch();
+    auto *center = new QHBoxLayout;
+    center->addStretch();
+    auto *box = new QFrame;
+    box->setObjectName(QStringLiteral("loginPanel"));
+    box->setMaximumWidth(460);
+    auto *panel = new QVBoxLayout(box);
+    panel->setContentsMargins(32, 30, 32, 30);
+    panel->setSpacing(16);
+    auto *title = new QLabel(QStringLiteral("欢迎使用图书馆"));
+    title->setObjectName(QStringLiteral("pageTitle"));
     title->setAlignment(Qt::AlignCenter);
-    title->setStyleSheet("font-size: 28px; font-weight: bold; color: #1f4e79;");
-    v->addWidget(title);
+    auto *subtitle = new QLabel(QStringLiteral("图书管理与借阅服务"));
+    subtitle->setAlignment(Qt::AlignCenter);
+    subtitle->setStyleSheet(QStringLiteral("color:#6B7778;"));
+    panel->addWidget(title);
+    panel->addWidget(subtitle);
 
-    auto *box = new QGroupBox("登录");
-    auto *form = new QFormLayout(box);
+    auto *form = new QFormLayout;
+    form->setLabelAlignment(Qt::AlignLeft);
+    form->setSpacing(12);
     username = new QLineEdit;
     password = new QLineEdit;
     password->setEchoMode(QLineEdit::Password);
@@ -92,10 +148,13 @@ void MainWindow::buildLoginPage() {
     form->addRow("密码", password);
 
     auto *loginButton = MainWindowUi::createButton("登录");
-    form->addRow(loginButton);
-    v->addWidget(box);
-
-    v->addStretch();
+    loginButton->setObjectName(QStringLiteral("primaryButton"));
+    panel->addLayout(form);
+    panel->addWidget(loginButton);
+    center->addWidget(box);
+    center->addStretch();
+    root->addLayout(center);
+    root->addStretch();
     pages->addWidget(p);
     connect(loginButton, &QPushButton::clicked, this, &MainWindow::login);
     connect(password, &QLineEdit::returnPressed, this, &MainWindow::login);
@@ -111,17 +170,51 @@ void MainWindow::buildMainPage() {
     v->setContentsMargins(18, 14, 18, 18);
     v->setSpacing(14);
     auto *top = new QHBoxLayout;
-    userLabel = new QLabel;
-    auto *changePassword = MainWindowUi::createButton("修改本人密码");
-    auto *logoutButton = MainWindowUi::createButton("退出登录");
+    profileButton = new QToolButton;
+    profileButton->setObjectName(QStringLiteral("profileButton"));
+    profileButton->setText(QStringLiteral("个人中心"));
+    profileButton->setPopupMode(QToolButton::InstantPopup);
+    auto *userMenu = new QMenu(profileButton);
+    auto *profileHeading = userMenu->addAction(QStringLiteral("个人信息"));
+    auto *profileName = userMenu->addAction(QString());
+    auto *profileAccount = userMenu->addAction(QString());
+    auto *profileRole = userMenu->addAction(QString());
+    profileHeading->setEnabled(false);
+    profileName->setEnabled(false);
+    profileAccount->setEnabled(false);
+    profileRole->setEnabled(false);
+    userMenu->addSeparator();
+    auto *changePassword = userMenu->addAction(QStringLiteral("修改本人密码"));
+    auto *logout = userMenu->addAction(QStringLiteral("退出登录"));
+    profileButton->setMenu(userMenu);
+    connect(userMenu, &QMenu::aboutToShow, this,
+            [this, profileName, profileAccount, profileRole] {
+        const auto session = appContext.session();
+        QString roleName;
+        switch (session.role) {
+        case Library::WorkerRole::Reader:
+            roleName = QStringLiteral("读者");
+            break;
+        case Library::WorkerRole::Librarian:
+            roleName = QStringLiteral("馆员");
+            break;
+        case Library::WorkerRole::Administrator:
+            roleName = QStringLiteral("管理员");
+            break;
+        case Library::WorkerRole::Statistician:
+            roleName = QStringLiteral("统计员");
+            break;
+        }
+        profileName->setText(QStringLiteral("姓名：%1").arg(session.displayName));
+        profileAccount->setText(QStringLiteral("账号：%1").arg(session.username));
+        profileRole->setText(QStringLiteral("身份：%1").arg(roleName));
+    });
 
     auto *brand = new QLabel(QStringLiteral("图书馆"));
     brand->setStyleSheet(QStringLiteral("font-size:20px;font-weight:700;color:#1F3A44;"));
     top->addWidget(brand);
     top->addStretch();
-    top->addWidget(userLabel);
-    top->addWidget(changePassword);
-    top->addWidget(logoutButton);
+    top->addWidget(profileButton);
     v->addLayout(top);
 
     auto *body = new QHBoxLayout;
@@ -160,23 +253,6 @@ void MainWindow::buildMainPage() {
     body->addWidget(navigation);
     body->addWidget(mainContent, 1);
     v->addLayout(body, 1);
-
-    setStyleSheet(QStringLiteral(
-        "QMainWindow,#mainShell{background:#F7F5F0;color:#24363B;}"
-        "QListWidget#sideNav,QStackedWidget#pageContent{background:#FFFFFF;"
-        "border:1px solid #E5E1D8;border-radius:12px;}"
-        "QListWidget#sideNav{padding:10px;}"
-        "QListWidget#sideNav::item{padding:12px 14px;border-radius:8px;}"
-        "QListWidget#sideNav::item:selected{background:#1F3A44;color:white;}"
-        "QLineEdit,QComboBox{min-height:34px;padding:2px 8px;border:1px solid #D9D5CC;"
-        "border-radius:8px;background:white;}"
-        "QPushButton{min-height:34px;padding:2px 12px;border:1px solid #D9D5CC;"
-        "border-radius:8px;background:white;color:#1F3A44;}"
-        "QPushButton:hover{background:#F0EDE6;}"
-        "QPushButton#primaryButton{background:#1F3A44;color:white;border:0;}"
-        "QTableWidget{background:white;border:1px solid #E5E1D8;gridline-color:#EEEAE3;}"
-        "QLabel#pageTitle,QLabel#bookTitle{font-size:24px;font-weight:700;color:#1F3A44;}"
-    ));
 
     // 切到统计/公告/日志页时自动刷新，保证看到最新数据。
     connect(mainContent, &QStackedWidget::currentChanged, this, [this](int) {
@@ -278,8 +354,8 @@ void MainWindow::buildMainPage() {
     });
 
     pages->addWidget(p);
-    connect(changePassword, &QPushButton::clicked, this, &MainWindow::changeOwnPassword);
-    connect(logoutButton, &QPushButton::clicked, this, &MainWindow::logout);
+    connect(changePassword, &QAction::triggered, this, &MainWindow::changeOwnPassword);
+    connect(logout, &QAction::triggered, this, &MainWindow::logout);
     navigation->setCurrentRow(0);
 }
 

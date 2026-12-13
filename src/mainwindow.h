@@ -20,6 +20,7 @@
 #include "include/team2_circulation/borrowpage.h"
 
 class QComboBox;
+class QToolButton;
 class QLineEdit;
 class QListWidget;
 class QStackedWidget;
@@ -68,7 +69,8 @@ private:
     QLabel *dashboardValues[4] = {nullptr, nullptr, nullptr, nullptr};
     QListWidget *dashboardLatest = nullptr;
     QListWidget *dashboardCategories = nullptr;
-    QLabel *userLabel = nullptr; QTableWidget *readerTable = nullptr;
+    QToolButton *profileButton = nullptr;
+    QTableWidget *readerTable = nullptr;
     QTableWidget *workerTable = nullptr;
     Library::Team1::BooksPage *catalogPage = nullptr;
     Library::Team1::BookDetailPage *detailPage = nullptr;

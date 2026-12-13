@@ -5,6 +5,8 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QStackedWidget>
+#include <QStatusBar>
+#include <QToolButton>
 #include <QDateTime>
 #include "include/team3_users/accountsecurity.h"
 
@@ -70,11 +72,9 @@ void MainWindow::login()
     audit(QStringLiteral("登录"), session.username);
 
     buildMainPage();
-    userLabel->setText(QString("当前端：%1 | 用户：%2")
-                           .arg(session.client == Library::ClientType::Manager
-                                    ? "Manager"
-                                    : "User",
-                                session.displayName));
+    profileButton->setText(session.displayName.isEmpty()
+                                ? session.username
+                                : session.displayName);
     navigation->item(0)->setHidden(false);
     navigation->item(1)->setHidden(false);
     navigation->item(2)->setHidden(false);
@@ -146,6 +146,10 @@ void MainWindow::changeOwnPassword()
         result = workerService.changeWorkerPassword(session.userId, newPassword);
     }
 
-    if (!result.ok) error(result.message);
-    else saveData();
+    if (!result.ok) {
+        error(result.message);
+    } else {
+        saveData();
+        statusBar()->showMessage(QStringLiteral("密码修改成功。"), 5000);
+    }
 }

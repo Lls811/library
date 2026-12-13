@@ -16,6 +16,8 @@
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QColor>
+#include <QFont>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -72,6 +74,9 @@ MainWindow::MainWindow(QWidget *parent)
         "QGroupBox{font-weight:600;border:1px solid #E5E1D8;border-radius:10px;"
         "margin-top:12px;padding-top:10px;}"
         "QGroupBox::title{subcontrol-origin:margin;left:12px;padding:0 4px;color:#1F3A44;}"
+        "QLabel#pageSubtitle{color:#6B7778;font-size:12px;}"
+        "QLabel#emptyHint{color:#9A9A94;padding:12px;}"
+        "QListWidget#sideNav::item:disabled{color:#8A9698;}"
     ));
     loadData();
     buildLoginPage();
@@ -226,22 +231,40 @@ void MainWindow::buildMainPage() {
     mainContent = new QStackedWidget;
     mainContent->setObjectName(QStringLiteral("pageContent"));
 
+    auto addGroup = [this](const QString &text) {
+        auto *item = new QListWidgetItem(text);
+        item->setFlags(Qt::NoItemFlags);
+        item->setData(Qt::UserRole, -1);
+        QFont groupFont = item->font();
+        groupFont.setBold(true);
+        item->setFont(groupFont);
+        item->setForeground(QColor(QStringLiteral("#6B7778")));
+        item->setSizeHint(QSize(0, 26));
+        navigation->addItem(item);
+    };
     auto addPage = [this](const QString &title, QWidget *page) {
-        navigation->addItem(title);
+        auto *item = new QListWidgetItem(title);
+        item->setData(Qt::UserRole, mainPages.size());
+        navigation->addItem(item);
         mainPages.append(page);
         mainContent->addWidget(page);
     };
+    addGroup(QStringLiteral("工作台"));
     addPage(QStringLiteral("首页"), dashboardPage());
+    addGroup(QStringLiteral("馆藏"));
     catalogPage = new Library::Team1::BooksPage(books);
     addPage(QStringLiteral("图书目录"), catalogPage);
     bookManagementPage = new Library::Team1::BookPage(bookService, kindService);
     addPage(QStringLiteral("图书管理"), bookManagementPage);
     kindPage = new Library::Team1::KindPage(kindService);
     addPage(QStringLiteral("分类管理"), kindPage);
+    addGroup(QStringLiteral("借阅"));
     borrowPage = new Library::Team2::BorrowPage(borrowService);
     addPage(QStringLiteral("借阅管理"), borrowPage);
+    addGroup(QStringLiteral("用户"));
     addPage(QStringLiteral("读者管理"), readersPage());
     addPage(QStringLiteral("馆员管理"), workersPage());
+    addGroup(QStringLiteral("统计与系统"));
     addPage(QStringLiteral("统计看板"), new Library::Team4::StatisticsPage(&statisticsService));
     addPage(QStringLiteral("系统设置"), new Library::Team4::SettingsPage(&informationService));
     addPage(QStringLiteral("公告管理"), new Library::Team4::NoticesPage(&noticeService));
@@ -318,7 +341,7 @@ void MainWindow::buildMainPage() {
     connect(borrowPage, &Library::Team2::BorrowPage::auditRequested, this,
             [this](const QString &action, const QString &detail) { audit(action, detail); });
     connect(detailPage, &Library::Team1::BookDetailPage::backRequested, this, [this] {
-        navigation->setCurrentRow(1);
+        navigateToPage(1);
         mainContent->setCurrentWidget(catalogPage);
     });
     connect(detailPage, &Library::Team1::BookDetailPage::borrowRequested, this,
@@ -356,14 +379,68 @@ void MainWindow::buildMainPage() {
     pages->addWidget(p);
     connect(changePassword, &QAction::triggered, this, &MainWindow::changeOwnPassword);
     connect(logout, &QAction::triggered, this, &MainWindow::logout);
-    navigation->setCurrentRow(0);
+    navigateToPage(0);
 }
 
-void MainWindow::showPage(int index)
+void MainWindow::showPage(int row)
 {
-    if (index >= 0 && index < mainPages.size()) {
-        mainContent->setCurrentWidget(mainPages.at(index));
+    if (row < 0 || row >= navigation->count()) {
+        return;
     }
+    const auto *item = navigation->item(row);
+    if (!item) {
+        return;
+    }
+    const int pageIndex = item->data(Qt::UserRole).toInt();
+    if (pageIndex >= 0 && pageIndex < mainPages.size()) {
+        mainContent->setCurrentWidget(mainPages.at(pageIndex));
+    }
+}
+
+void MainWindow::navigateToPage(int pageIndex)
+{
+    if (pageIndex < 0 || pageIndex >= mainPages.size()) {
+        return;
+    }
+    for (int row = 0; row < navigation->count(); ++row) {
+        if (navigation->item(row)->data(Qt::UserRole).toInt() == pageIndex) {
+            navigation->setCurrentRow(row);
+            return;
+        }
+    }
+}
+
+void MainWindow::setPageVisible(int pageIndex, bool visible)
+{
+    for (int row = 0; row < navigation->count(); ++row) {
+        auto *item = navigation->item(row);
+        if (item->data(Qt::UserRole).toInt() == pageIndex) {
+            item->setHidden(!visible);
+            return;
+        }
+    }
+}
+
+void MainWindow::updateGroupVisibility()
+{
+    int headerRow = -1;
+    int visibleInGroup = 0;
+    auto flush = [&]() {
+        if (headerRow >= 0) {
+            navigation->item(headerRow)->setHidden(visibleInGroup == 0);
+        }
+    };
+    for (int row = 0; row < navigation->count(); ++row) {
+        auto *item = navigation->item(row);
+        if (item->data(Qt::UserRole).toInt() < 0) {
+            flush();
+            headerRow = row;
+            visibleInGroup = 0;
+        } else if (!item->isHidden()) {
+            ++visibleInGroup;
+        }
+    }
+    flush();
 }
 
 QWidget *MainWindow::dashboardPage()
@@ -399,7 +476,7 @@ QWidget *MainWindow::dashboardPage()
         }
         quickActions->addWidget(button);
         connect(button, &QPushButton::clicked, this,
-                [this, row] { navigation->setCurrentRow(row); });
+                [this, row] { navigateToPage(row); });
     };
     if (session.role == Library::WorkerRole::Reader) {
         addQuickAction(QStringLiteral("查找图书"), 1, true);
@@ -423,6 +500,8 @@ QWidget *MainWindow::dashboardPage()
                       QStringLiteral("逾期未还"), QStringLiteral("当前可借")}
         : QStringList{QStringLiteral("馆藏册数"), QStringLiteral("当前可借"),
                       QStringLiteral("今日借阅"), QStringLiteral("读者数量")};
+    const QList<int> cardTargets = readerSession ? QList<int>{4, 4, 4, 1}
+                                                : QList<int>{1, 1, 4, 5};
     for (int column = 0; column < captions.size(); ++column) {
         auto *card = new QFrame;
         card->setStyleSheet(QStringLiteral(
@@ -435,6 +514,12 @@ QWidget *MainWindow::dashboardPage()
             QStringLiteral("font-size:26px;font-weight:700;color:#1F3A44;"));
         layout->addWidget(caption);
         layout->addWidget(dashboardValues[column]);
+        auto *openCard = new QPushButton(QStringLiteral("查看"));
+        openCard->setCursor(Qt::PointingHandCursor);
+        const int targetPage = column < cardTargets.size() ? cardTargets.at(column) : 0;
+        connect(openCard, &QPushButton::clicked, this,
+                [this, targetPage] { navigateToPage(targetPage); });
+        layout->addWidget(openCard, 0, Qt::AlignLeft);
         metrics->addWidget(card, 0, column);
     }
     root->addLayout(metrics);
@@ -444,10 +529,18 @@ QWidget *MainWindow::dashboardPage()
     auto *categoryLayout = new QVBoxLayout(categoryBox);
     dashboardCategories = new QListWidget;
     categoryLayout->addWidget(dashboardCategories);
+    dashboardCategoryEmpty = new QLabel(QStringLiteral("暂无分类数据"));
+    dashboardCategoryEmpty->setObjectName(QStringLiteral("emptyHint"));
+    dashboardCategoryEmpty->hide();
+    categoryLayout->addWidget(dashboardCategoryEmpty);
     auto *recentBox = new QGroupBox(QStringLiteral("最新入库"));
     auto *recentLayout = new QVBoxLayout(recentBox);
     dashboardLatest = new QListWidget;
     recentLayout->addWidget(dashboardLatest);
+    dashboardLatestEmpty = new QLabel(QStringLiteral("暂无新书"));
+    dashboardLatestEmpty->setObjectName(QStringLiteral("emptyHint"));
+    dashboardLatestEmpty->hide();
+    recentLayout->addWidget(dashboardLatestEmpty);
     sections->addWidget(categoryBox);
     sections->addWidget(recentBox, 1);
     root->addLayout(sections, 1);
@@ -455,7 +548,7 @@ QWidget *MainWindow::dashboardPage()
     connect(dashboardCategories, &QListWidget::itemClicked, this,
             [this](QListWidgetItem *item) {
         catalogPage->setCategoryFilter(item->data(Qt::UserRole).toString());
-        navigation->setCurrentRow(1);
+        navigateToPage(1);
     });
     connect(dashboardLatest, &QListWidget::itemClicked, this,
             [this](QListWidgetItem *item) {
@@ -553,6 +646,12 @@ void MainWindow::refreshDashboard()
             QStringLiteral("%1  ·  %2").arg(latest.at(i).title, latest.at(i).author),
             dashboardLatest);
         item->setData(Qt::UserRole, latest.at(i).id);
+    }
+    if (dashboardCategoryEmpty) {
+        dashboardCategoryEmpty->setVisible(categories.isEmpty());
+    }
+    if (dashboardLatestEmpty) {
+        dashboardLatestEmpty->setVisible(latest.isEmpty());
     }
 }
 

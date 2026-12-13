@@ -54,6 +54,9 @@ void MainWindow::refreshReaders()
                 : "从未登录"
         });
     }
+    if (readerEmptyHint) {
+        readerEmptyHint->setVisible(readerTable->rowCount() == 0);
+    }
 }
 
 void MainWindow::refreshWorkers()
@@ -78,6 +81,9 @@ void MainWindow::refreshWorkers()
                 ? worker.lastLoginDate.toString("yyyy-MM-dd")
                 : "从未登录"
         });
+    }
+    if (workerEmptyHint) {
+        workerEmptyHint->setVisible(workerTable->rowCount() == 0);
     }
 }
 

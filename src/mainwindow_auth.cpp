@@ -75,16 +75,18 @@ void MainWindow::login()
     profileButton->setText(session.displayName.isEmpty()
                                 ? session.username
                                 : session.displayName);
-    navigation->item(0)->setHidden(false);
-    navigation->item(1)->setHidden(false);
-    navigation->item(2)->setHidden(false);
-    navigation->item(4)->setHidden(session.role == Library::WorkerRole::Statistician);
-    navigation->item(5)->setHidden(!session.canManageReaders());
-    navigation->item(6)->setHidden(!session.canManageWorkers());
-    navigation->item(7)->setHidden(!session.canViewStatistics());
-    navigation->item(8)->setHidden(!session.canManageWorkers());
-    navigation->item(9)->setHidden(!session.canManageWorkers());
-    navigation->item(10)->setHidden(!session.canManageWorkers());
+    setPageVisible(0, true);
+    setPageVisible(1, true);
+    setPageVisible(2, true);
+    setPageVisible(3, true);
+    setPageVisible(4, session.role != Library::WorkerRole::Statistician);
+    setPageVisible(5, session.canManageReaders());
+    setPageVisible(6, session.canManageWorkers());
+    setPageVisible(7, session.canViewStatistics());
+    setPageVisible(8, session.canManageWorkers());
+    setPageVisible(9, session.canManageWorkers());
+    setPageVisible(10, session.canManageWorkers());
+    updateGroupVisibility();
     const bool readerSession = session.role == Library::WorkerRole::Reader;
     detailPage->setBorrowAllowed(readerSession || session.canManageBooks());
     bookManagementPage->setManagementEnabled(session.canManageBooks());
@@ -93,8 +95,7 @@ void MainWindow::login()
     borrowPage->setSession(session);
     refreshLoans();
     saveData();
-    navigation->setCurrentRow(0);
-    mainContent->setCurrentIndex(0);
+    navigateToPage(0);
     pages->setCurrentIndex(1);
 }
 

@@ -1,5 +1,7 @@
 #include "include/team4_statistics/auditpage.h"
 
+#include "include/team4_statistics/team4style.h"
+
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -88,33 +90,35 @@ void AuditLogService::clear()
 AuditPage::AuditPage(AuditLogService *service, QWidget *parent)
     : QWidget(parent), service(service)
 {
+    Style::applyPageStyle(this);
+
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(16, 16, 16, 16);
-    root->setSpacing(10);
+    root->setContentsMargins(20, 20, 20, 20);
+    root->setSpacing(16);
 
-    auto *header = new QHBoxLayout;
-    auto *title = new QLabel(QStringLiteral("操作日志"));
-    auto titleFont = title->font();
-    titleFont.setPointSize(titleFont.pointSize() + 6);
-    titleFont.setBold(true);
-    title->setFont(titleFont);
+    root->addWidget(Style::makeHeader(
+        QStringLiteral("操作日志"),
+        QStringLiteral("记录登录、借阅和图书维护等关键操作，最多保留最近 500 条记录。")));
 
+    auto *toolbar = new QHBoxLayout;
+    toolbar->setSpacing(8);
     filterEdit = new QLineEdit;
     filterEdit->setPlaceholderText(QStringLiteral("按操作人、操作或详情过滤"));
-    auto *refreshButton = new QPushButton(QStringLiteral("刷新"));
-    auto *clearButton = new QPushButton(QStringLiteral("清空日志"));
+    clearFilterButton = Style::makeButton(QStringLiteral("清除筛选"), QStringLiteral("secondary"));
+    auto *refreshButton = Style::makeButton(QStringLiteral("刷新"), QStringLiteral("primary"));
+    auto *clearButton = Style::makeButton(QStringLiteral("清空日志"), QStringLiteral("danger"));
 
-    header->addWidget(title);
-    header->addStretch();
-    header->addWidget(filterEdit, 1);
-    header->addWidget(refreshButton);
-    header->addWidget(clearButton);
-    root->addLayout(header);
+    toolbar->addWidget(filterEdit, 1);
+    toolbar->addWidget(clearFilterButton);
+    toolbar->addWidget(refreshButton);
+    toolbar->addWidget(clearButton);
+    root->addLayout(toolbar);
 
     table = new QTableWidget;
     table->setColumnCount(4);
     table->setHorizontalHeaderLabels(
-        {QStringLiteral("时间"), QStringLiteral("操作人"), QStringLiteral("操作"), QStringLiteral("详情")});
+        {QStringLiteral("时间"), QStringLiteral("操作人"), QStringLiteral("操作"),
+         QStringLiteral("详情")});
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setAlternatingRowColors(true);
@@ -122,12 +126,21 @@ AuditPage::AuditPage(AuditLogService *service, QWidget *parent)
     table->horizontalHeader()->setStretchLastSection(true);
     root->addWidget(table, 1);
 
+    emptyHint = new QLabel;
+    emptyHint->setObjectName(QStringLiteral("emptyHint"));
+    emptyHint->setAlignment(Qt::AlignCenter);
+    emptyHint->hide();
+    root->addWidget(emptyHint);
+
     statusLabel = new QLabel;
-    statusLabel->setStyleSheet(QStringLiteral("color:#6B7280;"));
+    statusLabel->setObjectName(QStringLiteral("pageSubtitle"));
     root->addWidget(statusLabel);
 
     connect(refreshButton, &QPushButton::clicked, this, &AuditPage::refresh);
     connect(filterEdit, &QLineEdit::textChanged, this, &AuditPage::refresh);
+    connect(clearFilterButton, &QPushButton::clicked, this, [this]() {
+        filterEdit->clear();
+    });
     connect(clearButton, &QPushButton::clicked, this, &AuditPage::clearAll);
 
     refresh();
@@ -140,6 +153,8 @@ void AuditPage::refresh()
     }
 
     const auto keyword = filterEdit->text().trimmed();
+    clearFilterButton->setVisible(!keyword.isEmpty());
+
     QList<AuditEntry> rows;
     for (const auto &entry : service->entries()) {
         if (!keyword.isEmpty()
@@ -161,6 +176,15 @@ void AuditPage::refresh()
         table->setItem(row, 3, new QTableWidgetItem(entry.detail));
     }
 
+    table->setVisible(!rows.isEmpty());
+    emptyHint->setVisible(rows.isEmpty());
+    if (rows.isEmpty()) {
+        emptyHint->setText(keyword.isEmpty()
+                               ? QStringLiteral("还没有操作记录，登录、借书或维护图书后会出现在这里。")
+                               : QStringLiteral("没有匹配「%1」的记录，可以点「清除筛选」查看全部。")
+                                     .arg(keyword));
+    }
+
     statusLabel->setText(QStringLiteral("共 %1 条记录（最多保留 500 条）").arg(rows.size()));
 }
 
@@ -170,7 +194,7 @@ void AuditPage::clearAll()
         return;
     }
     if (QMessageBox::question(this, QStringLiteral("清空日志"),
-                              QStringLiteral("确定清空全部操作日志吗？"))
+                              QStringLiteral("确定清空全部操作日志吗？此操作不可恢复。"))
         != QMessageBox::Yes) {
         return;
     }

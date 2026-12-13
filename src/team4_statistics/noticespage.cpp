@@ -1,20 +1,25 @@
 #include "include/team4_statistics/noticespage.h"
 
-#include <algorithm>
+#include "include/team4_statistics/team4style.h"
 
 #include <QHBoxLayout>
+#include <QGroupBox>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QModelIndex>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace {
 constexpr auto kSettingsKey = "notices";
@@ -133,57 +138,72 @@ OperationResult NoticeService::setPublished(int id, bool published)
 NoticesPage::NoticesPage(NoticeService *service, QWidget *parent)
     : QWidget(parent), service(service)
 {
-    auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(16, 16, 16, 16);
-    root->setSpacing(10);
+    Style::applyPageStyle(this);
 
-    auto *title = new QLabel(QStringLiteral("系统公告"));
-    auto titleFont = title->font();
-    titleFont.setPointSize(titleFont.pointSize() + 6);
-    titleFont.setBold(true);
-    title->setFont(titleFont);
-    root->addWidget(title);
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(20, 20, 20, 20);
+    root->setSpacing(16);
+
+    root->addWidget(Style::makeHeader(
+        QStringLiteral("公告管理"),
+        QStringLiteral("发布和维护面向读者的通知；已下架的公告不会在读者端展示。")));
 
     table = new QTableWidget;
     table->setColumnCount(4);
     table->setHorizontalHeaderLabels(
-        {QStringLiteral("编号"), QStringLiteral("标题"), QStringLiteral("状态"), QStringLiteral("发布时间")});
+        {QStringLiteral("编号"), QStringLiteral("标题"), QStringLiteral("状态"),
+         QStringLiteral("发布时间")});
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setAlternatingRowColors(true);
     table->verticalHeader()->setVisible(false);
     table->horizontalHeader()->setStretchLastSection(true);
+    table->setMinimumHeight(200);
     root->addWidget(table, 1);
 
-    auto *form = new QHBoxLayout;
+    emptyHint = new QLabel(QStringLiteral("还没有公告，填写下方标题和内容后点「新增公告」。"));
+    emptyHint->setObjectName(QStringLiteral("emptyHint"));
+    emptyHint->setAlignment(Qt::AlignCenter);
+    emptyHint->hide();
+    root->addWidget(emptyHint);
+
+    auto *formBox = new QGroupBox(QStringLiteral("公告内容"));
+    auto *formRow = new QHBoxLayout(formBox);
+    formRow->setSpacing(10);
+
     auto *formColumn = new QVBoxLayout;
+    formColumn->setSpacing(4);
     titleEdit = new QLineEdit;
     titleEdit->setPlaceholderText(QStringLiteral("公告标题"));
+    titleError = new QLabel;
+    titleError->setObjectName(QStringLiteral("fieldError"));
+    titleError->hide();
     contentEdit = new QPlainTextEdit;
     contentEdit->setPlaceholderText(QStringLiteral("公告内容"));
     contentEdit->setMaximumHeight(90);
     formColumn->addWidget(titleEdit);
+    formColumn->addWidget(titleError);
     formColumn->addWidget(contentEdit);
 
     auto *buttons = new QVBoxLayout;
-    auto *addButton = new QPushButton(QStringLiteral("新增"));
-    auto *saveButton = new QPushButton(QStringLiteral("保存修改"));
-    auto *deleteButton = new QPushButton(QStringLiteral("删除"));
-    auto *publishButton = new QPushButton(QStringLiteral("上架/下架"));
+    buttons->setSpacing(6);
+    auto *addButton = Style::makeButton(QStringLiteral("新增公告"), QStringLiteral("primary"));
+    auto *saveButton = Style::makeButton(QStringLiteral("保存修改"), QStringLiteral("secondary"));
+    auto *publishButton = Style::makeButton(QStringLiteral("上架/下架"), QStringLiteral("secondary"));
+    auto *deleteButton = Style::makeButton(QStringLiteral("删除"), QStringLiteral("danger"));
     buttons->addWidget(addButton);
     buttons->addWidget(saveButton);
-    buttons->addWidget(deleteButton);
     buttons->addWidget(publishButton);
+    buttons->addWidget(deleteButton);
     buttons->addStretch();
 
-    form->addLayout(formColumn, 1);
-    form->addLayout(buttons);
-    root->addLayout(form);
+    formRow->addLayout(formColumn, 1);
+    formRow->addLayout(buttons);
+    root->addWidget(formBox);
 
-    statusLabel = new QLabel;
-    statusLabel->setStyleSheet(QStringLiteral("color:#059669;"));
-    root->addWidget(statusLabel);
+    statusBanner = Style::makeStatusBanner();
+    root->addWidget(statusBanner);
 
     connect(addButton, &QPushButton::clicked, this, &NoticesPage::addNotice);
     connect(saveButton, &QPushButton::clicked, this, &NoticesPage::saveNotice);
@@ -211,6 +231,9 @@ void NoticesPage::refresh()
         table->setItem(row, 3, new QTableWidgetItem(
             notice.createdAt.toString(QStringLiteral("yyyy-MM-dd HH:mm"))));
     }
+
+    table->setVisible(!notices.isEmpty());
+    emptyHint->setVisible(notices.isEmpty());
 }
 
 void NoticesPage::addNotice()
@@ -218,23 +241,45 @@ void NoticesPage::addNotice()
     if (!service) {
         return;
     }
+
+    titleError->hide();
+    if (titleEdit->text().trimmed().isEmpty()) {
+        titleError->setText(QStringLiteral("请先填写公告标题。"));
+        titleError->show();
+        titleEdit->setFocus();
+        return;
+    }
+
     const auto result = service->add(titleEdit->text(), contentEdit->toPlainText());
-    statusLabel->setText(result.message);
+    Style::showStatus(statusBanner, result.ok, result.message);
     if (result.ok) {
         titleEdit->clear();
         contentEdit->clear();
+        currentId = 0;
         refresh();
     }
 }
 
 void NoticesPage::saveNotice()
 {
-    if (!service || currentId <= 0) {
-        statusLabel->setText(QStringLiteral("请先在表格中选择一条公告"));
+    if (!service) {
         return;
     }
+    if (currentId <= 0) {
+        Style::showStatus(statusBanner, false, QStringLiteral("请先在表格中选择一条公告。"));
+        return;
+    }
+
+    titleError->hide();
+    if (titleEdit->text().trimmed().isEmpty()) {
+        titleError->setText(QStringLiteral("公告标题不能为空。"));
+        titleError->show();
+        titleEdit->setFocus();
+        return;
+    }
+
     const auto result = service->update(currentId, titleEdit->text(), contentEdit->toPlainText());
-    statusLabel->setText(result.message);
+    Style::showStatus(statusBanner, result.ok, result.message);
     if (result.ok) {
         refresh();
     }
@@ -242,31 +287,46 @@ void NoticesPage::saveNotice()
 
 void NoticesPage::removeNotice()
 {
-    if (!service || currentId <= 0) {
-        statusLabel->setText(QStringLiteral("请先在表格中选择一条公告"));
+    if (!service) {
         return;
     }
+    if (currentId <= 0) {
+        Style::showStatus(statusBanner, false, QStringLiteral("请先在表格中选择一条公告。"));
+        return;
+    }
+
+    if (QMessageBox::question(
+            this, QStringLiteral("删除公告"),
+            QStringLiteral("确定删除这条公告吗？删除后读者端将不再显示。"))
+        != QMessageBox::Yes) {
+        return;
+    }
+
     const auto result = service->remove(currentId);
-    statusLabel->setText(result.message);
+    Style::showStatus(statusBanner, result.ok, result.message);
     if (result.ok) {
         currentId = 0;
         titleEdit->clear();
         contentEdit->clear();
+        titleError->hide();
         refresh();
     }
 }
 
 void NoticesPage::togglePublished()
 {
-    if (!service || currentId <= 0) {
-        statusLabel->setText(QStringLiteral("请先在表格中选择一条公告"));
+    if (!service) {
+        return;
+    }
+    if (currentId <= 0) {
+        Style::showStatus(statusBanner, false, QStringLiteral("请先在表格中选择一条公告。"));
         return;
     }
 
     for (const auto &notice : service->all()) {
         if (notice.id == currentId) {
             const auto result = service->setPublished(currentId, !notice.published);
-            statusLabel->setText(result.message);
+            Style::showStatus(statusBanner, result.ok, result.message);
             if (result.ok) {
                 refresh();
             }
@@ -289,6 +349,7 @@ void NoticesPage::loadSelection()
     const auto idItem = table->item(row, 0);
     currentId = idItem ? idItem->text().toInt() : 0;
 
+    titleError->hide();
     if (!service) {
         return;
     }

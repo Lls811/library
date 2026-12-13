@@ -31,6 +31,7 @@ private slots:
 
 private:
     void loadToUi();
+    void clearErrors();
 
     InformationService *service = nullptr;
     QLineEdit *libraryNameEdit = nullptr;
@@ -39,7 +40,9 @@ private:
     QSpinBox *loanDaysSpin = nullptr;
     QSpinBox *renewalsSpin = nullptr;
     QDoubleSpinBox *fineSpin = nullptr;
-    QLabel *statusLabel = nullptr;
+    QLabel *nameError = nullptr;
+    QLabel *timeError = nullptr;
+    QLabel *statusBanner = nullptr;
 };
 
 } // namespace Library::Team4

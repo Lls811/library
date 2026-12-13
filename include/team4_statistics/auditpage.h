@@ -10,6 +10,7 @@
 #include <QWidget>
 
 class QLineEdit;
+class QPushButton;
 class QTableWidget;
 class QLabel;
 
@@ -54,7 +55,9 @@ private slots:
 private:
     AuditLogService *service = nullptr;
     QLineEdit *filterEdit = nullptr;
+    QPushButton *clearFilterButton = nullptr;
     QTableWidget *table = nullptr;
+    QLabel *emptyHint = nullptr;
     QLabel *statusLabel = nullptr;
 };
 

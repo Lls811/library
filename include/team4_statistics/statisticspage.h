@@ -53,6 +53,8 @@ private:
     TrendChart *chart = nullptr;
     QTableWidget *topBooksTable = nullptr;
     QTableWidget *topCategoriesTable = nullptr;
+    QLabel *topBooksHint = nullptr;
+    QLabel *topCategoriesHint = nullptr;
     QLabel *values[7] = {};
 };
 

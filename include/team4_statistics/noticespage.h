@@ -64,9 +64,11 @@ private slots:
 private:
     NoticeService *service = nullptr;
     QTableWidget *table = nullptr;
+    QLabel *emptyHint = nullptr;
     QLineEdit *titleEdit = nullptr;
     QPlainTextEdit *contentEdit = nullptr;
-    QLabel *statusLabel = nullptr;
+    QLabel *titleError = nullptr;
+    QLabel *statusBanner = nullptr;
     int currentId = 0;
 };
 

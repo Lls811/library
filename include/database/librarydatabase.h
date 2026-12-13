@@ -20,9 +20,11 @@ public:
     bool isReady() const { return ready; }  //判断数据库是否准备好
     QString lastError() const { return errorMessage; } //获取最近一次错误信息
     bool load(QList<Book> &books, QList<Reader> &readers, QList<Loan> &loans,
+              QList<Reservation> &reservations,
               QList<Library::Kind> &kinds, int &nextBookId, int &nextReaderId);
     bool save(const QList<Book> &books, const QList<Reader> &readers,
-              const QList<Loan> &loans, const QList<Library::Kind> &kinds);
+              const QList<Loan> &loans, const QList<Reservation> &reservations,
+              const QList<Library::Kind> &kinds);
     bool loadUserAccounts(QList<Reader> &readers, QList<Library::Worker> &workers,
                           int &nextWorkerId);
     bool saveUserAccounts(const QList<Reader> &readers,

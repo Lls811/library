@@ -17,6 +17,7 @@
 #include "include/team4_statistics/statisticsservice.h"
 #include "include/team1_books/bookdetailpage.h"
 #include "include/team1_books/bookspage.h"
+#include "include/team2_circulation/borrowpage.h"
 
 class QComboBox;
 class QLineEdit;
@@ -46,19 +47,18 @@ private slots:
     void refreshWorkers(); void addWorker(); void editWorker();
     void toggleWorkerEnabled(); void changeWorkerPassword();
     // 借还管理：变更借阅状态并同步库存。
-    void refreshLoans(); void borrowBook(); void returnBook();
+    void refreshLoans();
     void refreshDashboard();
 
 private:
     void loadData(); void saveData();
     void buildLoginPage(); void buildMainPage();
-    QWidget *readersPage(); QWidget *workersPage(); QWidget *loansPage();
+    QWidget *readersPage(); QWidget *workersPage();
     QWidget *dashboardPage();
     void showPage(int index);
     void error(const QString &message);
     void audit(const QString &action, const QString &detail = {});
     Reader *selectedReader(); Library::Worker *selectedWorker();
-    Loan *selectedLoan();
     QString bookTitle(int id) const; QString readerName(int id) const;
 
     // pages[0] 是登录页，pages[1] 是登录成功后创建的主页面。
@@ -68,7 +68,7 @@ private:
     QLabel *dashboardValues[4] = {nullptr, nullptr, nullptr, nullptr};
     QListWidget *dashboardLatest = nullptr;
     QListWidget *dashboardCategories = nullptr;
-    QLabel *userLabel = nullptr; QTableWidget *readerTable = nullptr; QTableWidget *loanTable = nullptr;
+    QLabel *userLabel = nullptr; QTableWidget *readerTable = nullptr;
     QTableWidget *workerTable = nullptr;
     Library::Team1::BooksPage *catalogPage = nullptr;
     Library::Team1::BookDetailPage *detailPage = nullptr;
@@ -82,9 +82,10 @@ private:
     QLineEdit *workerNoEdit = nullptr; QLineEdit *workerNameEdit = nullptr;
     QLineEdit *workerPhoneEdit = nullptr; QLineEdit *workerUsernameEdit = nullptr;
     QLineEdit *workerPasswordEdit = nullptr; QComboBox *workerRoleEdit = nullptr;
-    QLineEdit *borrowReader = nullptr; QLineEdit *borrowBookEdit = nullptr;
+    Library::Team2::BorrowPage *borrowPage = nullptr;
     // 这些列表是界面运行期间的工作数据；每次修改后由 saveData() 持久化。
     QList<Book> books; QList<Reader> readers; QList<Loan> loans;
+    QList<Reservation> reservations;
     QList<Library::Kind> kinds;
     QList<Library::Worker> workers;
     int nextBookId = 1000; int nextReaderId = 1; int nextWorkerId = 10000;
@@ -97,6 +98,7 @@ private:
     Library::Team4::InformationService informationService;
     Library::Team4::NoticeService noticeService;
     Library::Team4::AuditLogService auditLogService;
+    Library::Team2::BorrowService borrowService;
     ApplicationContext appContext;
     LibraryDatabase database;
 };

@@ -89,8 +89,8 @@ void MainWindow::login()
     detailPage->setBorrowAllowed(readerSession || session.canManageBooks());
     bookManagementPage->setManagementEnabled(session.canManageBooks());
     kindPage->setManagementEnabled(session.canManageBooks());
-    borrowReader->setText(readerSession ? QString::number(session.userId) : QString());
-    borrowReader->setReadOnly(readerSession);
+    // 借阅页按角色切换“本人视图/馆员视图”，读者只能给自己借书和预约。
+    borrowPage->setSession(session);
     refreshLoans();
     saveData();
     navigation->setCurrentRow(0);

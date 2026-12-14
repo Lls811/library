@@ -6,6 +6,7 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTableWidget>
+#include <QTabWidget>
 
 #include "include/team2_circulation/borrowpage.h"
 
@@ -119,6 +120,97 @@ private slots:
         clear->click();
         QCOMPARE(filter->currentData().toInt(), 0);
         QCOMPARE(table->rowCount(), 2);
+    }
+
+    void showLoansSelectsLoanTabAndRequestedStatus()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *tabs = page.findChild<QTabWidget *>(QStringLiteral("borrowTabs"));
+        auto *filter = page.findChild<QComboBox *>(QStringLiteral("statusFilter"));
+        QVERIFY(tabs);
+        QVERIFY(filter);
+
+        tabs->setCurrentIndex(1);
+        page.showLoans(2);
+
+        QCOMPARE(tabs->currentIndex(), 0);
+        QCOMPARE(filter->currentData().toInt(), 2);
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        QCOMPARE(table->rowCount(), 1);
+        QCOMPARE(table->item(0, 5)->text(), QStringLiteral("已逾期 10 天"));
+    }
+
+    void upcomingFilterOnlyShowsLoansDueWithinSevenDays()
+    {
+        PageEnv env;
+        env.loans.append({1, 1002, QDate(2026, 3, 1), QDate(2026, 3, 15), {}, false, 0});
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        page.showLoans(4);
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        QVERIFY(table);
+        QCOMPARE(table->rowCount(), 1);
+        QCOMPARE(table->item(0, 1)->text(), QStringLiteral("1002 - C++ Primer"));
+    }
+
+    void readerLibraryShowsPersonalStatsAndReturnedBooks()
+    {
+        PageEnv env;
+        env.loans.append({1, 1002, QDate(2026, 2, 20), QDate(2026, 3, 5),
+                          QDate(2026, 3, 4), true, 0});
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *currentLoans = page.findChild<QLabel *>(
+            QStringLiteral("myLibraryCurrentLoans"));
+        auto *dueSoon = page.findChild<QLabel *>(QStringLiteral("myLibraryDueSoon"));
+        auto *overdue = page.findChild<QLabel *>(QStringLiteral("myLibraryOverdue"));
+        auto *available = page.findChild<QLabel *>(QStringLiteral("myLibraryAvailable"));
+        QVERIFY(currentLoans);
+        QVERIFY(dueSoon);
+        QVERIFY(overdue);
+        QVERIFY(available);
+        QCOMPARE(currentLoans->text(), QStringLiteral("1"));
+        QCOMPARE(dueSoon->text(), QStringLiteral("0"));
+        QCOMPARE(overdue->text(), QStringLiteral("1"));
+        QCOMPARE(available->text(), QStringLiteral("2"));
+
+        auto *history = page.findChild<QTableWidget *>(
+            QStringLiteral("readingHistoryTable"));
+        QVERIFY(history);
+        QCOMPARE(history->rowCount(), 1);
+        QCOMPARE(history->item(0, 0)->text(), QStringLiteral("1002 - C++ Primer"));
+        QCOMPARE(history->item(0, 1)->text(), QStringLiteral("Stanley Lippman"));
+        QCOMPARE(history->item(0, 3)->text(), QStringLiteral("2026-03-04"));
+    }
+
+    void returningBookAddsItToReadingHistory()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *returnButton = page.findChild<QPushButton *>(
+            QStringLiteral("returnButton"));
+        auto *history = page.findChild<QTableWidget *>(
+            QStringLiteral("readingHistoryTable"));
+        auto *currentLoans = page.findChild<QLabel *>(
+            QStringLiteral("myLibraryCurrentLoans"));
+        QVERIFY(returnButton);
+        QVERIFY(history);
+        QVERIFY(currentLoans);
+        QCOMPARE(history->rowCount(), 0);
+
+        returnButton->click();
+
+        QCOMPARE(history->rowCount(), 1);
+        QCOMPARE(history->item(0, 0)->text(), QStringLiteral("1001 - 软件工程导论"));
+        QCOMPARE(history->item(0, 3)->text(), QStringLiteral("2026-03-10"));
+        QCOMPARE(currentLoans->text(), QStringLiteral("0"));
     }
 
     void borrowEmitsChangedSignalAndRefreshesTable()

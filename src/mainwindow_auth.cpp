@@ -75,16 +75,26 @@ void MainWindow::login()
     profileButton->setText(session.displayName.isEmpty()
                                 ? session.username
                                 : session.displayName);
+    const QString libraryLabel = QStringLiteral("我的图书馆");
+    navigation->item(1)->setData(Qt::UserRole, libraryLabel);
+    navigation->item(1)->setData(Qt::AccessibleTextRole, libraryLabel);
+    navigation->item(1)->setToolTip(libraryLabel);
+    if (navigation->width() >= 100) {
+        navigation->item(1)->setText(libraryLabel);
+    }
     navigation->item(0)->setHidden(false);
-    navigation->item(1)->setHidden(false);
+    navigation->item(1)->setHidden(session.role != Library::WorkerRole::Reader);
     navigation->item(2)->setHidden(false);
-    navigation->item(4)->setHidden(session.role == Library::WorkerRole::Statistician);
-    navigation->item(5)->setHidden(!session.canManageReaders());
-    navigation->item(6)->setHidden(!session.canManageWorkers());
-    navigation->item(7)->setHidden(!session.canViewStatistics());
-    navigation->item(8)->setHidden(!session.canManageWorkers());
+    navigation->item(3)->setHidden(!session.canManageBooks());
+    navigation->item(4)->setHidden(!session.canManageBooks());
+    navigation->item(5)->setHidden(session.role == Library::WorkerRole::Statistician
+                                   || session.role == Library::WorkerRole::Reader);
+    navigation->item(6)->setHidden(!session.canManageReaders());
+    navigation->item(7)->setHidden(!session.canManageWorkers());
+    navigation->item(8)->setHidden(!session.canViewStatistics());
     navigation->item(9)->setHidden(!session.canManageWorkers());
     navigation->item(10)->setHidden(!session.canManageWorkers());
+    navigation->item(11)->setHidden(!session.canManageWorkers());
     const bool readerSession = session.role == Library::WorkerRole::Reader;
     detailPage->setBorrowAllowed(readerSession || session.canManageBooks());
     bookManagementPage->setManagementEnabled(session.canManageBooks());
@@ -92,6 +102,7 @@ void MainWindow::login()
     // 借阅页按角色切换“本人视图/馆员视图”，读者只能给自己借书和预约。
     borrowPage->setSession(session);
     refreshLoans();
+    refreshNotifications();
     saveData();
     navigation->setCurrentRow(0);
     mainContent->setCurrentIndex(0);

@@ -74,6 +74,8 @@ private slots:
         search->setText(QStringLiteral("不存在"));
         QCOMPARE(list->count(), 0);
         QVERIFY(!page.findChild<QLabel *>(QStringLiteral("emptyState"))->isHidden());
+        page.setSearchQuery(QStringLiteral("示例书"));
+        QCOMPARE(list->count(), 1);
     }
 
     void availabilityFilterAndClearFiltersGuideCatalogSearch()
@@ -122,14 +124,27 @@ private slots:
         auto *metadata = page.findChild<QLabel *>(QStringLiteral("bookMetadata"));
         auto *description = page.findChild<QLabel *>(QStringLiteral("bookDescription"));
         auto *borrow = page.findChild<QPushButton *>(QStringLiteral("primaryButton"));
+        auto *reserve = page.findChild<QPushButton *>(QStringLiteral("reserveButton"));
+        auto *authorBooks = page.findChild<QPushButton *>(QStringLiteral("authorBooksButton"));
+        auto *publisherBooks = page.findChild<QPushButton *>(QStringLiteral("publisherBooksButton"));
         QVERIFY(title);
         QVERIFY(metadata);
         QVERIFY(description);
         QVERIFY(borrow);
+        QVERIFY(reserve);
+        QVERIFY(authorBooks);
+        QVERIFY(publisherBooks);
         QCOMPARE(title->text(), QStringLiteral("三体"));
         QVERIFY(metadata->text().contains(QStringLiteral("重庆出版社")));
         QCOMPARE(description->text(), QStringLiteral("科幻小说简介"));
         QVERIFY(!borrow->isEnabled());
+        QVERIFY(reserve->isEnabled());
+        QVERIFY(!reserve->isHidden());
+        QSignalSpy relatedSpy(&page, &Library::Team1::BookDetailPage::relatedBooksRequested);
+        authorBooks->click();
+        QCOMPARE(relatedSpy.takeFirst().at(0).toString(), QStringLiteral("刘慈欣"));
+        publisherBooks->click();
+        QCOMPARE(relatedSpy.takeFirst().at(0).toString(), QStringLiteral("重庆出版社"));
         QVERIFY(!page.showBook(99));
         QCOMPARE(title->text(), QStringLiteral("未找到该图书"));
     }
@@ -146,6 +161,9 @@ private slots:
         QVERIFY(borrow->isEnabled());
         page.setBorrowAllowed(false);
         QVERIFY(!borrow->isEnabled());
+        auto *reserve = page.findChild<QPushButton *>(QStringLiteral("reserveButton"));
+        QVERIFY(reserve);
+        QVERIFY(reserve->isHidden());
         page.setBorrowAllowed(true);
         QVERIFY(borrow->isEnabled());
     }

@@ -54,6 +54,9 @@ public:
 public slots:
     void refresh();
 
+signals:
+    void noticesChanged();
+
 private slots:
     void addNotice();
     void saveNotice();

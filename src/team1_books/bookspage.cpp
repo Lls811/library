@@ -41,7 +41,7 @@ BooksPage::BooksPage(const QList<Book> &books, QWidget *parent)
 {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(24, 20, 24, 20);
-    root->setSpacing(14);
+    root->setSpacing(12);
 
     auto *title = new QLabel(QStringLiteral("图书目录"));
     title->setObjectName(QStringLiteral("pageTitle"));
@@ -101,8 +101,8 @@ BooksPage::BooksPage(const QList<Book> &books, QWidget *parent)
     });
     connect(viewButton, &QPushButton::clicked, this, [this, viewButton] {
         listMode = !listMode;
-        viewButton->setText(listMode ? QStringLiteral("切换卡片视图")
-                                     : QStringLiteral("切换列表视图"));
+        viewButton->setText(listMode ? QStringLiteral("封面视图")
+                                     : QStringLiteral("列表视图"));
         refresh();
     });
     connect(bookList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
@@ -171,15 +171,15 @@ void BooksPage::refresh()
                                    ? QStringLiteral("可借 %1 / %2").arg(book.available).arg(book.total)
                                    : QStringLiteral("暂不可借");
         auto *item = new QListWidgetItem(
-            bookIcon(book, listMode ? QSize(56, 76) : QSize(120, 156)),
-            QStringLiteral("%1\n作者：%2\n出版社：%3\n分类：%4\n%5")
+            bookIcon(book, listMode ? QSize(56, 76) : QSize(128, 172)),
+            QStringLiteral("%1\n%2\n%3\n%4")
                 .arg(book.title,
                      book.author.isEmpty() ? QStringLiteral("未提供") : book.author,
-                     book.publisher.isEmpty() ? QStringLiteral("未提供") : book.publisher,
-                     book.category.isEmpty() ? QStringLiteral("未分类") : book.category,
+                     book.publisher.isEmpty() ? QStringLiteral("出版社未提供") : book.publisher,
                      status),
             bookList);
         item->setData(Qt::UserRole, book.id);
+        item->setData(Qt::UserRole + 1, book.category);
         item->setToolTip(QStringLiteral("点击查看《%1》详情").arg(book.title));
     }
 
@@ -190,8 +190,8 @@ void BooksPage::refresh()
                             ? QStringLiteral("没有找到符合条件的图书")
                             : QStringLiteral("当前没有可浏览的图书"));
     bookList->setViewMode(listMode ? QListView::ListMode : QListView::IconMode);
-    bookList->setIconSize(listMode ? QSize(56, 76) : QSize(120, 156));
-    bookList->setGridSize(listMode ? QSize() : QSize(230, 280));
+    bookList->setIconSize(listMode ? QSize(56, 76) : QSize(128, 172));
+    bookList->setGridSize(listMode ? QSize() : QSize(174, 286));
     bookList->setFlow(listMode ? QListView::TopToBottom : QListView::LeftToRight);
     bookList->setWrapping(!listMode);
     bookList->setVisible(!matches.isEmpty());
@@ -204,6 +204,15 @@ void BooksPage::setCategoryFilter(const QString &category)
     const int index = categoryFilter->findData(category);
     if (index >= 0) {
         categoryFilter->setCurrentIndex(index);
+    }
+}
+
+void BooksPage::setSearchQuery(const QString &query)
+{
+    if (searchEdit->text() == query) {
+        refresh();
+    } else {
+        searchEdit->setText(query);
     }
 }
 

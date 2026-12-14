@@ -26,7 +26,7 @@ BorrowPage（页面）
 | `include/team2_circulation/borrowpage.h` | `BorrowPage` 借阅管理页 |
 | `src/team2_circulation/borrowpage.cpp` | 借阅记录、预约队列两个页签 |
 | `tests/team2_circulation/borrow_service_test.cpp` | 服务层单元测试（14 个用例） |
-| `tests/team2_circulation/borrow_page_test.cpp` | 页面测试（5 个用例，offscreen） |
+| `tests/team2_circulation/borrow_page_test.cpp` | 页面测试（9 个用例，offscreen） |
 | `sql/team2_circulation.sql` | `reservations` 建表 + `loans.renew_count` 升级 |
 | `docs/team2_integration.md` | 给队长的接入说明与冲突点清单 |
 
@@ -100,17 +100,21 @@ struct Reservation {
 
 ## 五、页面说明
 
-`BorrowPage` 由两个页签组成，登录后由 `MainWindow` 调用 `setSession()` 切换视图：
+`BorrowPage` 在读者侧作为独立的「我的图书馆」页面，在馆员侧作为「借阅管理」页面。它包含：
 
 | 页签 | 内容 |
 |---|---|
 | 借阅记录 | 关键字 + 状态筛选；读者/图书下拉 + 借书；还书、续借、刷新；表格显示读者、图书、借书日、应还日、续借次数、状态、罚金；底部显示“当前借出/逾期/列表条数” |
 | 预约队列 | 读者/图书下拉（只列借空的图书）+ 预约、取消预约；表格显示编号、读者、图书、预约日期、状态（排队中带名次）、到书日期 |
+| 阅读/借阅历史 | 读者只看本人已归还记录，按归还日期倒序展示书名、作者和借还日期；馆员可查询全部历史 |
 
 - 读者登录：隐藏“替谁办理”的下拉框，只看到本人记录，只能给自己借书和预约；
+- 读者的「我的图书馆」页顶部展示当前借阅、未来 7 天到期、逾期未还、当前可借四项统计；首页仍独立用于搜索、分类和推荐；
 - 馆员/管理员登录：可以替任意可用读者办理，也看到全部借阅与预约；
 - 逾期状态用红色文字标出；表格默认选中第一行，还书/续借按钮只在选中未归还记录时可用；
 - 页面通过 `loansChanged` / `reservationsChanged` 通知队长落库，通过 `auditRequested` 写操作日志。
+- 右上角通知可直接跳转到借阅记录，并自动筛选逾期或未来 7 天内到期的项目。
+- 借阅表格的「即将到期（7 天内）」筛选按当前日期计算，只显示未归还且应还日在今天至未来 7 天内的记录。
 
 ## 六、数据库
 
@@ -136,7 +140,7 @@ ctest --test-dir build -R team2 --output-on-failure
 预约前置条件与去重、取消预约后队列补位、借书履约预约、筛选与排序、规则来自系统设置、借出/逾期计数。
 
 `team2_borrow_page_test`（`QT_QPA_PLATFORM=offscreen`）覆盖：逾期行排在最前、读者视图隐藏读者下拉并只显示本人记录、
-预约页只列借空图书、借书成功后发出信号并刷新表格、失败时不发信号。
+预约页只列借空图书、借书成功后发出信号并刷新表格、失败时不发信号、未来 7 天到期筛选、个人统计、已归还阅读历史和归还后历史自动更新。
 
 ## 八、已知限制
 

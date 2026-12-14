@@ -103,6 +103,7 @@ ctest --test-dir build -R team4 --output-on-failure
 - 公告的新增、修改、删除、上架/下架；
 - 列表显示编号、标题、状态、发布时间；
 - 公告保存在 `QSettings` 的 JSON 数组里，重启不丢；
+- 已发布公告会显示在主窗口右上角通知中心；公告变更后会即时刷新提醒数量；
 - 普通读者不可见（页签按 `canManageWorkers()` 控制）。
 
 ### 操作日志（AuditPage）

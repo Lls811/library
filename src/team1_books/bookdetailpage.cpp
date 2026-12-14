@@ -5,6 +5,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
+#include <QFrame>
 #include <QVBoxLayout>
 
 namespace {
@@ -40,14 +41,20 @@ BookDetailPage::BookDetailPage(const QList<Book> &books, QWidget *parent)
 {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(24, 20, 24, 20);
-    root->setSpacing(16);
+    root->setSpacing(12);
 
-    auto *backButton = new QPushButton(QStringLiteral("返回图书列表"));
-    root->addWidget(backButton, 0, Qt::AlignLeft);
+    auto *breadcrumbRow = new QHBoxLayout;
+    auto *backButton = new QPushButton(QStringLiteral("‹  图书目录"));
+    backButton->setObjectName(QStringLiteral("breadcrumbBack"));
+    breadcrumbLabel = new QLabel(QStringLiteral("图书目录"));
+    breadcrumbLabel->setObjectName(QStringLiteral("breadcrumb"));
+    breadcrumbRow->addWidget(backButton);
+    breadcrumbRow->addWidget(breadcrumbLabel, 1);
+    root->addLayout(breadcrumbRow);
     connect(backButton, &QPushButton::clicked, this, &BookDetailPage::backRequested);
 
     auto *content = new QHBoxLayout;
-    content->setSpacing(28);
+    content->setSpacing(22);
     coverLabel = new QLabel;
     coverLabel->setFixedSize(240, 320);
     coverLabel->setAlignment(Qt::AlignCenter);
@@ -62,6 +69,16 @@ BookDetailPage::BookDetailPage(const QList<Book> &books, QWidget *parent)
     metadataLabel->setObjectName(QStringLiteral("bookMetadata"));
     metadataLabel->setWordWrap(true);
     metadataLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    authorBooksButton = new QPushButton(QStringLiteral("查看作者其他图书"));
+    authorBooksButton->setObjectName(QStringLiteral("authorBooksButton"));
+    authorBooksButton->setFlat(true);
+    publisherBooksButton = new QPushButton(QStringLiteral("查看出版社图书"));
+    publisherBooksButton->setObjectName(QStringLiteral("publisherBooksButton"));
+    publisherBooksButton->setFlat(true);
+    auto *relatedBooks = new QHBoxLayout;
+    relatedBooks->addWidget(authorBooksButton);
+    relatedBooks->addWidget(publisherBooksButton);
+    relatedBooks->addStretch();
     availabilityLabel = new QLabel;
     availabilityLabel->setObjectName(QStringLiteral("bookStatus"));
     descriptionLabel = new QLabel;
@@ -69,21 +86,59 @@ BookDetailPage::BookDetailPage(const QList<Book> &books, QWidget *parent)
     descriptionLabel->setWordWrap(true);
     descriptionLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     descriptionLabel->setMinimumHeight(100);
-    borrowButton = new QPushButton(QStringLiteral("办理借阅"));
-    borrowButton->setObjectName(QStringLiteral("primaryButton"));
     information->addWidget(titleLabel);
     information->addWidget(metadataLabel);
-    information->addWidget(availabilityLabel);
+    information->addLayout(relatedBooks);
     information->addWidget(new QLabel(QStringLiteral("内容简介")));
     information->addWidget(descriptionLabel);
     information->addStretch();
-    information->addWidget(borrowButton, 0, Qt::AlignLeft);
     content->addLayout(information, 1);
+
+    auto *operations = new QFrame;
+    operations->setObjectName(QStringLiteral("bookOperations"));
+    operations->setMinimumWidth(190);
+    operations->setMaximumWidth(240);
+    operations->setStyleSheet(QStringLiteral(
+        "QFrame#bookOperations{background:#FFFFFF;border:1px solid #DDE5E8;"
+        "border-radius:12px;}"));
+    auto *operationLayout = new QVBoxLayout(operations);
+    operationLayout->setContentsMargins(16, 16, 16, 16);
+    operationLayout->setSpacing(12);
+    auto *operationTitle = new QLabel(QStringLiteral("馆藏与借阅"));
+    operationTitle->setStyleSheet(QStringLiteral("font-size:16px;font-weight:600;"));
+    availabilityLabel->setWordWrap(true);
+    availabilityLabel->setStyleSheet(QStringLiteral(
+        "font-size:15px;font-weight:600;color:#1F3A44;padding:8px 0;"));
+    borrowButton = new QPushButton(QStringLiteral("办理借阅"));
+    borrowButton->setObjectName(QStringLiteral("primaryButton"));
+    reserveButton = new QPushButton(QStringLiteral("无库存时预约"));
+    reserveButton->setObjectName(QStringLiteral("reserveButton"));
+    operationLayout->addWidget(operationTitle);
+    operationLayout->addWidget(availabilityLabel);
+    operationLayout->addWidget(borrowButton);
+    operationLayout->addWidget(reserveButton);
+    operationLayout->addStretch();
+    content->addWidget(operations);
     root->addLayout(content, 1);
 
     connect(borrowButton, &QPushButton::clicked, this, [this] {
         if (currentBookId > 0) {
             emit borrowRequested(currentBookId);
+        }
+    });
+    connect(reserveButton, &QPushButton::clicked, this, [this] {
+        if (currentBookId > 0) {
+            emit reserveRequested(currentBookId);
+        }
+    });
+    connect(authorBooksButton, &QPushButton::clicked, this, [this] {
+        if (!authorSearchKeyword.isEmpty()) {
+            emit relatedBooksRequested(authorSearchKeyword);
+        }
+    });
+    connect(publisherBooksButton, &QPushButton::clicked, this, [this] {
+        if (!publisherSearchKeyword.isEmpty()) {
+            emit relatedBooksRequested(publisherSearchKeyword);
         }
     });
 }
@@ -96,6 +151,10 @@ bool BookDetailPage::showBook(int bookId)
         }
         currentBookId = book.id;
         titleLabel->setText(book.title);
+        breadcrumbLabel->setText(
+            QStringLiteral("图书目录  /  %1  /  %2")
+                .arg(book.category.isEmpty() ? QStringLiteral("未分类") : book.category,
+                     book.title));
         coverLabel->setPixmap(coverPixmap(book).scaled(
             coverLabel->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
 
@@ -114,23 +173,36 @@ bool BookDetailPage::showBook(int bookId)
             QStringLiteral("馆藏位置：%1").arg(displayValue(book.location))
         };
         metadataLabel->setText(metadata.join(QLatin1Char('\n')));
+        authorSearchKeyword = book.author.trimmed();
+        authorBooksButton->setEnabled(!authorSearchKeyword.isEmpty());
+        publisherSearchKeyword = book.publisher.trimmed();
+        publisherBooksButton->setEnabled(!publisherSearchKeyword.isEmpty());
         availabilityLabel->setText(
             QStringLiteral("馆藏 %1 册 · 可借 %2 册 · %3")
                 .arg(book.total)
                 .arg(book.available)
                 .arg(book.available > 0 ? QStringLiteral("可借")
                                         : QStringLiteral("已借出")));
+        reserveButton->setVisible(book.available <= 0);
         descriptionLabel->setText(displayValue(book.description));
         borrowButton->setEnabled(book.available > 0 && borrowAllowed);
+        reserveButton->setEnabled(book.available <= 0 && borrowAllowed);
         return true;
     }
     currentBookId = 0;
     titleLabel->setText(QStringLiteral("未找到该图书"));
+    breadcrumbLabel->setText(QStringLiteral("图书目录  /  未找到"));
     coverLabel->clear();
     metadataLabel->clear();
+    authorSearchKeyword.clear();
+    publisherSearchKeyword.clear();
+    authorBooksButton->setEnabled(false);
+    publisherBooksButton->setEnabled(false);
     availabilityLabel->clear();
     descriptionLabel->setText(QStringLiteral("图书可能已被移除或数据已更新。"));
     borrowButton->setEnabled(false);
+    reserveButton->setEnabled(false);
+    reserveButton->setVisible(false);
     return false;
 }
 
@@ -140,6 +212,11 @@ void BookDetailPage::setBorrowAllowed(bool allowed)
     if (currentBookId > 0) {
         showBook(currentBookId);
     }
+}
+
+void BookDetailPage::setReturnCategory(const QString &category)
+{
+    returnCategoryValue = category;
 }
 
 } // namespace Library::Team1

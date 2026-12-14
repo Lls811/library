@@ -257,6 +257,7 @@ void NoticesPage::addNotice()
         contentEdit->clear();
         currentId = 0;
         refresh();
+        emit noticesChanged();
     }
 }
 
@@ -282,6 +283,7 @@ void NoticesPage::saveNotice()
     Style::showStatus(statusBanner, result.ok, result.message);
     if (result.ok) {
         refresh();
+        emit noticesChanged();
     }
 }
 
@@ -310,6 +312,7 @@ void NoticesPage::removeNotice()
         contentEdit->clear();
         titleError->hide();
         refresh();
+        emit noticesChanged();
     }
 }
 
@@ -329,6 +332,7 @@ void NoticesPage::togglePublished()
             Style::showStatus(statusBanner, result.ok, result.message);
             if (result.ok) {
                 refresh();
+                emit noticesChanged();
             }
             return;
         }

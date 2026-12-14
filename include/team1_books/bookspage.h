@@ -20,6 +20,7 @@ public:
     explicit BooksPage(const QList<Book> &books, QWidget *parent = nullptr);
     void refresh();
     void setCategoryFilter(const QString &category);
+    void setSearchQuery(const QString &query);
 
 signals:
     void bookSelected(int bookId);

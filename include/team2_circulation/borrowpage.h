@@ -1,9 +1,9 @@
 #ifndef LIBRARY_TEAM2_BORROWPAGE_H
 #define LIBRARY_TEAM2_BORROWPAGE_H
 
-// 队员 2：借阅管理页面。
+// 队员 2：读者“我的图书馆”页与馆员借阅管理页。
 // 页面只负责界面展示和用户交互，业务校验全部交给 BorrowService。
-// 队长在 mainwindow.cpp 中通过 addPage(new BorrowPage(borrowService), "借阅管理") 集成，
+// 队长在 mainwindow.cpp 中按角色将 BorrowPage 接入导航，
 // 并在 login() 成功后调用 setSession() 决定读者视图/馆员视图。
 
 #include "borrowservice.h"
@@ -32,6 +32,8 @@ public:
 
     // 供详情页“借阅”入口复用：成功时发出 loansChanged，失败时原样返回结果。
     OperationResult borrow(int readerId, int bookId);
+    OperationResult reserve(int readerId, int bookId);
+    void showLoans(int status = 0);
 
 public slots:
     void refresh();
@@ -57,6 +59,8 @@ private:
     void applySession();
     void populateLoanEditors();
     void populateReservationEditors();
+    void refreshHistoryTable();
+    void updateReaderSummary();
     bool selectedLoan(Loan &loan) const;
     bool selectedReservation(Reservation &reservation) const;
     void handleResult(const OperationResult &result, const QString &failureTitle);
@@ -78,6 +82,10 @@ private:
     QLabel *reserveBookSelectorLabel = nullptr;
     QLabel *summaryLabel = nullptr;
     QLabel *reservationHint = nullptr;
+    QLabel *pageTitle = nullptr;
+    QLabel *pageSubtitle = nullptr;
+    QLabel *historySummary = nullptr;
+    QLabel *readerSummaryValues[4] = {nullptr, nullptr, nullptr, nullptr};
     QPushButton *borrowButton = nullptr;
     QPushButton *returnButton = nullptr;
     QPushButton *renewButton = nullptr;
@@ -85,6 +93,8 @@ private:
     QPushButton *cancelButton = nullptr;
     QTableWidget *loanTable = nullptr;
     QTableWidget *reservationTable = nullptr;
+    QTableWidget *historyTable = nullptr;
+    QWidget *readerSummaryPanel = nullptr;
     QTabWidget *tabs = nullptr;
 
     // 表格行到领域对象的映射：行号与这里的下标一一对应。

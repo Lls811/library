@@ -50,6 +50,7 @@ private slots:
     // 借还管理：变更借阅状态并同步库存。
     void refreshLoans();
     void refreshDashboard();
+    void refreshNotifications();
 
 private:
     void loadData(); void saveData();
@@ -57,6 +58,7 @@ private:
     QWidget *readersPage(); QWidget *workersPage();
     QWidget *dashboardPage();
     void showPage(int index);
+    void showBorrowPage();
     void error(const QString &message);
     void audit(const QString &action, const QString &detail = {});
     Reader *selectedReader(); Library::Worker *selectedWorker();
@@ -70,7 +72,9 @@ private:
     QLabel *dashboardCaptions[4] = {nullptr, nullptr, nullptr, nullptr};
     QListWidget *dashboardLatest = nullptr;
     QListWidget *dashboardCategories = nullptr;
+    QLineEdit *dashboardSearch = nullptr;
     QToolButton *profileButton = nullptr;
+    QLabel *notificationBadge = nullptr;
     QTableWidget *readerTable = nullptr;
     QTableWidget *workerTable = nullptr;
     Library::Team1::BooksPage *catalogPage = nullptr;
@@ -86,6 +90,7 @@ private:
     QLineEdit *workerPhoneEdit = nullptr; QLineEdit *workerUsernameEdit = nullptr;
     QLineEdit *workerPasswordEdit = nullptr; QComboBox *workerRoleEdit = nullptr;
     Library::Team2::BorrowPage *borrowPage = nullptr;
+    Library::Team4::NoticesPage *noticesPage = nullptr;
     // 这些列表是界面运行期间的工作数据；每次修改后由 saveData() 持久化。
     QList<Book> books; QList<Reader> readers; QList<Loan> loans;
     QList<Reservation> reservations;

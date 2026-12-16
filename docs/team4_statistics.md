@@ -15,7 +15,7 @@
 | `include/team4_statistics/statisticspage.h` | 统计看板页面 + 自绘趋势图 `TrendChart` |
 | `src/team4_statistics/statisticspage.cpp` | 指标卡、趋势图、Top10 表格 |
 | `include/team4_statistics/informationservice.h` | `InformationService`，实现 `IInformationService` |
-| `src/team4_statistics/informationservice.cpp` | 系统设置读写与校验（`QSettings` 持久化） |
+| `src/team4_statistics/informationservice.cpp` | 系统设置读写与校验（MySQL 持久化） |
 | `include/team4_statistics/settingspage.h` | 系统设置页面 |
 | `src/team4_statistics/settingspage.cpp` | 设置表单、保存/还原 |
 | `tests/team4_statistics/statistics_test.cpp` | Qt Test 单元测试（4 个用例） |
@@ -36,7 +36,8 @@
 - 馆名、开馆/闭馆时间（`HH:mm`）；
 - 借阅期限（1~365 天）、最多续借次数（0~10 次）、逾期罚金（元/天）；
 - 保存前做合法性校验：馆名非空、开馆早于闭馆、数值范围；
-- 保存后写入 `QSettings`，重启程序仍生效。
+- 保存到 MySQL `system_settings` 表，所有客户端读取同一份配置。
+- 首次启动时会将本机旧 `QSettings` 配置迁入数据库；之后以数据库为准。
 
 ## 四、接口与数据来源
 
@@ -80,8 +81,8 @@ ctest --test-dir build -R team4 --output-on-failure
 
 ## 七、已知问题 / 后续可做
 
-1. 系统设置目前存 `QSettings`，未入 `system_settings` 表（接入方式见 `INTEGRATION.md` 第六节）；
-2. 公告、操作日志的界面未实现，`notices` / `audit_logs` 表已建好，可作为加分项；
+1. 系统设置、公告和操作日志已迁入 MySQL；首次启动会迁移本机原有 `QSettings` 数据；
+2. 统计值仍基于当前客户端启动时加载的业务列表，跨客户端业务数据变更需重启客户端后可见；
 3. 趋势图用 `QPainter` 自绘，没有引入 Qt Charts，避免增加 CMake 依赖；
 4. 统计页在管理员/馆员登录时显示，普通读者不显示（权限由 `Session::canViewStatistics()` 控制）。
 
@@ -89,10 +90,10 @@ ctest --test-dir build -R team4 --output-on-failure
 
 - 新增文件：见第二节；
 - 使用的公共接口：`IStatisticsService`、`IInformationService`、`Book`、`Loan`、`Reader`、`Worker`；
-- 是否需要新增数据库表：可选（`system_settings`、`notices`、`audit_logs`，脚本已提供）；
+- 是否需要新增数据库表：需要（`system_settings`、`notices`、`audit_logs`，脚本和启动迁移均已提供）；
 - 页面打开方式：「统计看板」「系统设置」两个 Tab，由队长在 `mainwindow.cpp` 集成；
 - 是否修改 `library_api.h`：没有；
-- 未完成内容：公告/日志界面、设置入库。
+- 未完成内容：跨客户端的业务数据实时刷新。
 
 ## 九、公告管理与操作日志（扩展）
 
@@ -102,7 +103,7 @@ ctest --test-dir build -R team4 --output-on-failure
 
 - 公告的新增、修改、删除、上架/下架；
 - 列表显示编号、标题、状态、发布时间；
-- 公告保存在 `QSettings` 的 JSON 数组里，重启不丢；
+- 公告保存在 MySQL `notices` 表中，多客户端共享；
 - 已发布公告会显示在主窗口右上角通知中心；公告变更后会即时刷新提醒数量；
 - 普通读者不可见（页签按 `canManageWorkers()` 控制）。
 
@@ -110,7 +111,7 @@ ctest --test-dir build -R team4 --output-on-failure
 
 - 表格显示时间、操作人、操作、详情，支持关键字过滤和清空；
 - 由 `MainWindow::audit()` 在登录、退出、新增图书、借书、还书后写入；
-- 只保留最近 500 条，`QSettings` 持久化；
+- 只保留最近 500 条，持久化到 MySQL `audit_logs` 表；
 - 用于答辩时演示“谁在什么时候做了什么”。
 
 ### 新增文件

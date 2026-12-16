@@ -3,7 +3,9 @@
 
 // 队员 4：操作日志。
 // 日志由 MainWindow 在关键操作（登录、借书、还书、新增图书）后调用 record() 写入。
-// 只保留最近 500 条，使用 QSettings(JSON) 持久化。
+// 只保留最近 500 条。
+
+#include "../common/library_api.h"
 
 #include <QDateTime>
 #include <QList>
@@ -13,30 +15,31 @@ class QLineEdit;
 class QPushButton;
 class QTableWidget;
 class QLabel;
+class LibraryDatabase;
 
 namespace Library::Team4 {
 
-struct AuditEntry {
-    QDateTime time;
-    QString operatorName;
-    QString action;
-    QString detail;
-};
+using AuditEntry = Library::AuditRecord;
 
 class AuditLogService
 {
 public:
     AuditLogService();
 
-    void record(const QString &operatorName, const QString &action, const QString &detail = {});
+    OperationResult attachDatabase(LibraryDatabase *database);
+    OperationResult reload();
+    OperationResult record(const QString &operatorName, const QString &action,
+                           const QString &detail = {});
     QList<AuditEntry> entries() const { return logs; }
-    void clear();
+    OperationResult clear();
 
 private:
     void load();
-    void save() const;
+    bool save();
 
     QList<AuditEntry> logs;
+    LibraryDatabase *database = nullptr;
+    QString persistenceError;
 };
 
 class AuditPage final : public QWidget

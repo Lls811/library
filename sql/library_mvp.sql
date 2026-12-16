@@ -44,8 +44,23 @@ CREATE TABLE IF NOT EXISTS loans (
     due_date DATE NOT NULL,
     return_date DATE NULL,
     returned TINYINT NOT NULL DEFAULT 0,
+    CONSTRAINT fk_loans_reader FOREIGN KEY (reader_id) REFERENCES readers(id),
+    CONSTRAINT fk_loans_book FOREIGN KEY (book_id) REFERENCES books(id),
     INDEX idx_loans_reader(reader_id),
     INDEX idx_loans_book(book_id)
+);
+
+CREATE TABLE IF NOT EXISTS reservations (
+    id INT PRIMARY KEY,
+    reader_id INT NOT NULL,
+    book_id INT NOT NULL,
+    created_date DATE NOT NULL,
+    state TINYINT NOT NULL DEFAULT 0,
+    ready_date DATE NULL,
+    INDEX idx_reservations_book(book_id),
+    INDEX idx_reservations_reader(reader_id),
+    CONSTRAINT fk_reservations_reader FOREIGN KEY (reader_id) REFERENCES readers(id),
+    CONSTRAINT fk_reservations_book FOREIGN KEY (book_id) REFERENCES books(id)
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -96,6 +111,45 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     FOREIGN KEY (role_code) REFERENCES roles(role_code),
     FOREIGN KEY (permission_code) REFERENCES permissions(permission_code)
 );
+
+CREATE TABLE IF NOT EXISTS system_settings (
+    id INT PRIMARY KEY,
+    library_name VARCHAR(200) NOT NULL,
+    opening_time VARCHAR(5) NOT NULL,
+    closing_time VARCHAR(5) NOT NULL,
+    loan_days INT NOT NULL DEFAULT 30,
+    max_renewals INT NOT NULL DEFAULT 1,
+    overdue_fine_cents_per_day INT NOT NULL DEFAULT 0,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS notices (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(200) NOT NULL,
+    content TEXT,
+    published TINYINT NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    operator VARCHAR(100),
+    action VARCHAR(100) NOT NULL,
+    detail VARCHAR(500),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_audit_created(created_at)
+);
+
+CREATE TABLE IF NOT EXISTS data_revisions (
+    domain VARCHAR(32) PRIMARY KEY,
+    revision BIGINT NOT NULL DEFAULT 0
+);
+
+INSERT IGNORE INTO data_revisions(domain, revision) VALUES
+    ('core', 0),
+    ('settings', 0),
+    ('notices', 0),
+    ('audit', 0);
 
 INSERT IGNORE INTO roles(role_code, role_name) VALUES
     ('reader', '读者'),

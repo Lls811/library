@@ -2,10 +2,10 @@
 #define LIBRARY_TEAM4_INFORMATIONSERVICE_H
 
 // 队员 4：系统信息（开闭馆时间、借阅期限、续借次数、逾期罚金）。
-// 当前用 QSettings 持久化，保证重启后配置不丢；
-// 如果后续要求统一入库，可按 docs/team4_statistics.md 换成 system_settings 表。
 
 #include "../common/library_api.h"
+
+class LibraryDatabase;
 
 namespace Library::Team4 {
 
@@ -14,14 +14,19 @@ class InformationService final : public IInformationService
 public:
     InformationService();
 
+    OperationResult attachDatabase(LibraryDatabase *database);
+    OperationResult reload();
     SystemInformation information() const override;
     OperationResult updateInformation(const SystemInformation &information) override;
 
 private:
     void load();
-    void save() const;
+    bool save();
 
     SystemInformation current;
+    LibraryDatabase *database = nullptr;
+    QString persistenceError;
+    bool hasLegacyValues = false;
 };
 
 } // namespace Library::Team4

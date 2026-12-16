@@ -23,16 +23,17 @@ set(PROJECT_SOURCES
         src/main.cpp
         src/mainwindow.cpp
         src/mainwindow_auth.cpp
-        src/mainwindow_pages.cpp
         src/mainwindow_books.cpp
-        src/mainwindow_users.cpp
         src/mainwindow_circulation.cpp
         src/mainwindow_ui.h
         src/mainwindow.h
         include/common/domain.h
         include/common/library_api.h
         include/common/applicationcontext.h
+        include/common/dashboardpage.h
+        include/common/loginpage.h
         include/database/librarydatabase.h
+        include/database/databaserevisionwatcher.h
         include/team1_books/bookservice.h
         include/team1_books/bookpage.h
         include/team1_books/kindpage.h
@@ -42,6 +43,8 @@ set(PROJECT_SOURCES
         include/team2_circulation/borrowpage.h
         include/team3_users/workerservice.h
         include/team3_users/userservice.h
+        include/team3_users/readermanagementpage.h
+        include/team3_users/workermanagementpage.h
         include/team3_users/accountsecurity.h
         include/team4_statistics/statisticsservice.h
         include/team4_statistics/informationservice.h
@@ -56,6 +59,9 @@ set(PROJECT_SOURCES
         src/team4_statistics/noticespage.cpp
         src/team4_statistics/auditpage.cpp
         src/librarydatabase.cpp
+        src/databaserevisionwatcher.cpp
+        src/dashboardpage.cpp
+        src/loginpage.cpp
         src/team1_books/bookservice.cpp
         src/team1_books/kindservice.cpp
         src/team1_books/bookpage.cpp
@@ -66,6 +72,8 @@ set(PROJECT_SOURCES
         src/team2_circulation/borrowpage.cpp
         src/team3_users/workerservice.cpp
         src/team3_users/userservice.cpp
+        src/team3_users/readermanagementpage.cpp
+        src/team3_users/workermanagementpage.cpp
         src/team3_users/accountsecurity.cpp
         mainwindow.ui
         ${TS_FILES}
@@ -150,6 +158,29 @@ if(BUILD_TESTING)
     )
     target_link_libraries(team3_users_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME team3_users_test COMMAND team3_users_test)
+
+    add_executable(page_widgets_test
+        include/common/dashboardpage.h
+        include/team3_users/readermanagementpage.h
+        include/team3_users/workermanagementpage.h
+        tests/pages/page_widgets_test.cpp
+        src/dashboardpage.cpp
+        src/team3_users/readermanagementpage.cpp
+        src/team3_users/workermanagementpage.cpp
+        src/team3_users/userservice.cpp
+        src/team3_users/workerservice.cpp
+        src/team3_users/accountsecurity.cpp
+    )
+    target_include_directories(page_widgets_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(page_widgets_test PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Widgets
+    )
+    add_test(NAME page_widgets_test COMMAND page_widgets_test)
+    set_tests_properties(page_widgets_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(team4_statistics_test
         tests/team4_statistics/statistics_test.cpp

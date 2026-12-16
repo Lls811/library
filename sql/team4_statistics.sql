@@ -35,6 +35,17 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     INDEX idx_audit_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS data_revisions (
+    domain VARCHAR(32) PRIMARY KEY,
+    revision BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO data_revisions(domain, revision) VALUES
+    ('core', 0),
+    ('settings', 0),
+    ('notices', 0),
+    ('audit', 0);
+
 -- 演示公告
 INSERT INTO notices (title, content)
 SELECT '开馆通知', '图书馆正常开放，请读者按需借阅。'

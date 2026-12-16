@@ -32,7 +32,7 @@ public:
     // 下架前检查是否仍有未归还借阅记录。
     void setActiveLoanChecker(std::function<bool(int bookId)> checker);
 
-    // 删除图书前检查是否存在关联借阅历史，避免破坏历史记录。
+    // 删除图书前检查是否存在关联借阅或预约历史，避免破坏历史记录。
     void setLoanHistoryChecker(std::function<bool(int bookId)> checker);
 
     int selectedBookId() const;

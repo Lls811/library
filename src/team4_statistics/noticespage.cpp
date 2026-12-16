@@ -1,5 +1,6 @@
 #include "include/team4_statistics/noticespage.h"
 
+#include "include/database/librarydatabase.h"
 #include "include/team4_statistics/team4style.h"
 
 #include <QHBoxLayout>
@@ -23,6 +24,7 @@
 
 namespace {
 constexpr auto kSettingsKey = "notices";
+constexpr auto kDatabaseMigrationKey = "noticesMigratedToDatabase";
 }
 
 namespace Library::Team4 {
@@ -58,7 +60,7 @@ void NoticeService::load()
     nextId = maxId + 1;
 }
 
-void NoticeService::save() const
+bool NoticeService::save()
 {
     QJsonArray array;
     for (const auto &notice : notices) {
@@ -75,6 +77,65 @@ void NoticeService::save() const
     settings.setValue(QLatin1String(kSettingsKey),
                       QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact)));
     settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        persistenceError = QStringLiteral("无法保存本机公告数据。");
+        return false;
+    }
+    return true;
+}
+
+OperationResult NoticeService::attachDatabase(LibraryDatabase *database)
+{
+    if (!database || !database->isReady()) {
+        return OperationResult::failure(QStringLiteral("数据库未就绪，无法加载公告。"));
+    }
+    this->database = database;
+
+    QSettings settings(QStringLiteral("BooksManagementSystem"), QStringLiteral("Library"));
+    if (!settings.value(QLatin1String(kDatabaseMigrationKey), false).toBool()) {
+        if (!database->importNotices(notices)) {
+            persistenceError = database->lastError();
+            return OperationResult::failure(persistenceError);
+        }
+        settings.setValue(QLatin1String(kDatabaseMigrationKey), true);
+        settings.remove(QLatin1String(kSettingsKey));
+        settings.sync();
+        if (settings.status() != QSettings::NoError) {
+            persistenceError = QStringLiteral("公告已迁入数据库，但无法清理本机旧公告。");
+            return OperationResult::failure(persistenceError);
+        }
+    }
+
+    QList<Notice> stored;
+    if (!database->loadNotices(stored)) {
+        persistenceError = database->lastError();
+        return OperationResult::failure(persistenceError);
+    }
+    notices = stored;
+    nextId = 1;
+    for (const auto &notice : notices) {
+        nextId = qMax(nextId, notice.id + 1);
+    }
+    return OperationResult::success();
+}
+
+OperationResult NoticeService::reload()
+{
+    if (!database) {
+        load();
+        return OperationResult::success();
+    }
+    QList<Notice> stored;
+    if (!database->loadNotices(stored)) {
+        persistenceError = database->lastError();
+        return OperationResult::failure(persistenceError);
+    }
+    notices = stored;
+    nextId = 1;
+    for (const auto &notice : notices) {
+        nextId = qMax(nextId, notice.id + 1);
+    }
+    return OperationResult::success();
 }
 
 OperationResult NoticeService::add(const QString &title, const QString &content)
@@ -84,13 +145,24 @@ OperationResult NoticeService::add(const QString &title, const QString &content)
     }
 
     Notice notice;
-    notice.id = nextId++;
     notice.title = title.trimmed();
     notice.content = content.trimmed();
     notice.published = true;
     notice.createdAt = QDateTime::currentDateTime();
+    if (database) {
+        if (!database->insertNotice(notice)) {
+            persistenceError = database->lastError();
+            return OperationResult::failure(persistenceError);
+        }
+    } else {
+        notice.id = nextId++;
+    }
     notices.prepend(notice);
-    save();
+    if (!database && !save()) {
+        notices.removeFirst();
+        --nextId;
+        return OperationResult::failure(persistenceError);
+    }
     return OperationResult::success(QStringLiteral("公告已发布"));
 }
 
@@ -101,9 +173,23 @@ OperationResult NoticeService::update(int id, const QString &title, const QStrin
     }
     for (auto &notice : notices) {
         if (notice.id == id) {
-            notice.title = title.trimmed();
-            notice.content = content.trimmed();
-            save();
+            auto updated = notice;
+            updated.title = title.trimmed();
+            updated.content = content.trimmed();
+            if (database) {
+                if (!database->updateNotice(updated)) {
+                    persistenceError = database->lastError();
+                    return OperationResult::failure(persistenceError);
+                }
+            } else {
+                const auto previous = notice;
+                notice = updated;
+                if (!save()) {
+                    notice = previous;
+                    return OperationResult::failure(persistenceError);
+                }
+            }
+            notice = updated;
             return OperationResult::success(QStringLiteral("公告已更新"));
         }
     }
@@ -114,8 +200,16 @@ OperationResult NoticeService::remove(int id)
 {
     for (int index = 0; index < notices.size(); ++index) {
         if (notices.at(index).id == id) {
+            if (database && !database->removeNotice(id)) {
+                persistenceError = database->lastError();
+                return OperationResult::failure(persistenceError);
+            }
+            const auto removed = notices.at(index);
             notices.removeAt(index);
-            save();
+            if (!database && !save()) {
+                notices.insert(index, removed);
+                return OperationResult::failure(persistenceError);
+            }
             return OperationResult::success(QStringLiteral("公告已删除"));
         }
     }
@@ -126,8 +220,20 @@ OperationResult NoticeService::setPublished(int id, bool published)
 {
     for (auto &notice : notices) {
         if (notice.id == id) {
+            if (database) {
+                if (!database->setNoticePublished(id, published)) {
+                    persistenceError = database->lastError();
+                    return OperationResult::failure(persistenceError);
+                }
+            } else {
+                const bool previous = notice.published;
+                notice.published = published;
+                if (!save()) {
+                    notice.published = previous;
+                    return OperationResult::failure(persistenceError);
+                }
+            }
             notice.published = published;
-            save();
             return OperationResult::success(published ? QStringLiteral("公告已上架")
                                                       : QStringLiteral("公告已下架"));
         }
@@ -218,6 +324,10 @@ void NoticesPage::refresh()
 {
     if (!service) {
         return;
+    }
+    const auto loaded = service->reload();
+    if (!loaded.ok) {
+        Style::showStatus(statusBanner, false, loaded.message);
     }
 
     const auto notices = service->all();

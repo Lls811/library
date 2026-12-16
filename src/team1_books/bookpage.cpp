@@ -492,7 +492,7 @@ void BookPage::removeBook()
 
     if (loanHistoryChecker && loanHistoryChecker(id)) {
         QMessageBox::warning(this, QStringLiteral("删除图书"),
-                             QStringLiteral("该图书存在借阅历史，不能物理删除；请改为下架。"));
+                             QStringLiteral("该图书存在借阅或预约历史，不能物理删除；请改为下架。"));
         return;
     }
 

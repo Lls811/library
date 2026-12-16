@@ -1,5 +1,7 @@
 #include "include/team4_statistics/informationservice.h"
 
+#include "include/database/librarydatabase.h"
+
 #include <QSettings>
 #include <QTime>
 
@@ -10,6 +12,7 @@ constexpr auto kClosingTime = "closingTime";
 constexpr auto kLoanDays = "loanDays";
 constexpr auto kMaxRenewals = "maxRenewals";
 constexpr auto kFinePerDay = "overdueFineCentsPerDay";
+constexpr auto kDatabaseMigrationKey = "systemSettingsMigratedToDatabase";
 }
 
 namespace Library::Team4 {
@@ -21,8 +24,11 @@ InformationService::InformationService()
 
 void InformationService::load()
 {
-    // QSettings 会按 Windows 用户配置目录保存，改完重启仍然有效。
+    // Load legacy local values so they can be migrated when the database is attached.
     QSettings settings(QStringLiteral("BooksManagementSystem"), QStringLiteral("Library"));
+    hasLegacyValues = settings.contains(kLibraryName) || settings.contains(kOpeningTime)
+                      || settings.contains(kClosingTime) || settings.contains(kLoanDays)
+                      || settings.contains(kMaxRenewals) || settings.contains(kFinePerDay);
     current.libraryName = settings.value(kLibraryName, current.libraryName).toString();
     current.openingTime = settings.value(kOpeningTime, current.openingTime).toString();
     current.closingTime = settings.value(kClosingTime, current.closingTime).toString();
@@ -31,7 +37,7 @@ void InformationService::load()
     current.overdueFineCentsPerDay = settings.value(kFinePerDay, current.overdueFineCentsPerDay).toInt();
 }
 
-void InformationService::save() const
+bool InformationService::save()
 {
     QSettings settings(QStringLiteral("BooksManagementSystem"), QStringLiteral("Library"));
     settings.setValue(kLibraryName, current.libraryName);
@@ -41,6 +47,84 @@ void InformationService::save() const
     settings.setValue(kMaxRenewals, current.maxRenewals);
     settings.setValue(kFinePerDay, current.overdueFineCentsPerDay);
     settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        persistenceError = QStringLiteral("无法保存本机系统设置。");
+        return false;
+    }
+    return true;
+}
+
+OperationResult InformationService::attachDatabase(LibraryDatabase *database)
+{
+    if (!database || !database->isReady()) {
+        return OperationResult::failure(QStringLiteral("数据库未就绪，无法加载系统设置。"));
+    }
+    this->database = database;
+
+    SystemInformation stored = current;
+    bool found = false;
+    if (!database->loadSystemInformation(stored, found)) {
+        persistenceError = database->lastError();
+        return OperationResult::failure(persistenceError);
+    }
+    QSettings settings(QStringLiteral("BooksManagementSystem"), QStringLiteral("Library"));
+    const bool migrated = settings.value(kDatabaseMigrationKey, false).toBool();
+    const SystemInformation defaults;
+    const bool databaseHasDefaults =
+        stored.libraryName == defaults.libraryName
+        && stored.openingTime == defaults.openingTime
+        && stored.closingTime == defaults.closingTime
+        && stored.loanDays == defaults.loanDays
+        && stored.maxRenewals == defaults.maxRenewals
+        && stored.overdueFineCentsPerDay == defaults.overdueFineCentsPerDay;
+    const bool legacyDiffersFromDefaults =
+        current.libraryName != defaults.libraryName
+        || current.openingTime != defaults.openingTime
+        || current.closingTime != defaults.closingTime
+        || current.loanDays != defaults.loanDays
+        || current.maxRenewals != defaults.maxRenewals
+        || current.overdueFineCentsPerDay != defaults.overdueFineCentsPerDay;
+    if (found && !( !migrated && hasLegacyValues && databaseHasDefaults
+                    && legacyDiffersFromDefaults)) {
+        current = stored;
+    } else if (!database->saveSystemInformation(current)) {
+        persistenceError = database->lastError();
+        return OperationResult::failure(persistenceError);
+    }
+
+    settings.setValue(kDatabaseMigrationKey, true);
+    settings.remove(kLibraryName);
+    settings.remove(kOpeningTime);
+    settings.remove(kClosingTime);
+    settings.remove(kLoanDays);
+    settings.remove(kMaxRenewals);
+    settings.remove(kFinePerDay);
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        persistenceError = QStringLiteral("系统设置已迁入数据库，但无法清理本机旧设置。");
+        return OperationResult::failure(persistenceError);
+    }
+    hasLegacyValues = false;
+    return OperationResult::success();
+}
+
+OperationResult InformationService::reload()
+{
+    if (!database) {
+        load();
+        return OperationResult::success();
+    }
+    SystemInformation stored = current;
+    bool found = false;
+    if (!database->loadSystemInformation(stored, found)) {
+        persistenceError = database->lastError();
+        return OperationResult::failure(persistenceError);
+    }
+    if (!found) {
+        return OperationResult::failure(QStringLiteral("数据库中尚未初始化系统设置。"));
+    }
+    current = stored;
+    return OperationResult::success();
 }
 
 SystemInformation InformationService::information() const
@@ -73,9 +157,22 @@ OperationResult InformationService::updateInformation(const SystemInformation &i
         return OperationResult::failure(QStringLiteral("逾期罚金不能为负数"));
     }
 
-    current = information;
-    current.libraryName = current.libraryName.trimmed();
-    save();
+    auto updated = information;
+    updated.libraryName = updated.libraryName.trimmed();
+    if (database) {
+        if (!database->saveSystemInformation(updated)) {
+            persistenceError = database->lastError();
+            return OperationResult::failure(persistenceError);
+        }
+    } else {
+        const auto previous = current;
+        current = updated;
+        if (!save()) {
+            current = previous;
+            return OperationResult::failure(persistenceError);
+        }
+    }
+    current = updated;
     return OperationResult::success(QStringLiteral("系统设置已保存"));
 }
 

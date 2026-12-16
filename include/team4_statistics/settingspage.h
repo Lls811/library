@@ -22,6 +22,9 @@ class SettingsPage final : public QWidget
 public:
     explicit SettingsPage(InformationService *service, QWidget *parent = nullptr);
 
+public slots:
+    void refreshFromStore();
+
 signals:
     void informationSaved();
 

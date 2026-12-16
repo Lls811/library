@@ -136,6 +136,19 @@ void SettingsPage::loadToUi()
 
 void SettingsPage::reload()
 {
+    refreshFromStore();
+}
+
+void SettingsPage::refreshFromStore()
+{
+    if (!service) {
+        return;
+    }
+    const auto result = service->reload();
+    if (!result.ok) {
+        Style::showStatus(statusBanner, false, result.message);
+        return;
+    }
     loadToUi();
 }
 

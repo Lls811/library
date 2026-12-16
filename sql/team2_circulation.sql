@@ -12,7 +12,9 @@ CREATE TABLE IF NOT EXISTS reservations (
     state TINYINT NOT NULL DEFAULT 0,
     ready_date DATE NULL,
     INDEX idx_reservations_book(book_id),
-    INDEX idx_reservations_reader(reader_id)
+    INDEX idx_reservations_reader(reader_id),
+    CONSTRAINT fk_reservations_reader FOREIGN KEY (reader_id) REFERENCES readers(id),
+    CONSTRAINT fk_reservations_book FOREIGN KEY (book_id) REFERENCES books(id)
 );
 
 -- 借阅记录增加“已续借次数”。
@@ -32,6 +34,67 @@ SET @migrate_renew_count := IF(
 PREPARE migrate_loans FROM @migrate_renew_count;
 EXECUTE migrate_loans;
 DEALLOCATE PREPARE migrate_loans;
+
+-- 在旧数据库中补齐读者/图书外键。存在孤立记录时 ALTER 会失败，应先修复数据。
+SET @fk_exists := (
+    SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'loans'
+      AND CONSTRAINT_NAME = 'fk_loans_reader'
+);
+SET @migrate_fk := IF(
+    @fk_exists = 0,
+    'ALTER TABLE loans ADD CONSTRAINT fk_loans_reader FOREIGN KEY (reader_id) REFERENCES readers(id)',
+    'DO 0'
+);
+PREPARE migrate_fk FROM @migrate_fk;
+EXECUTE migrate_fk;
+DEALLOCATE PREPARE migrate_fk;
+
+SET @fk_exists := (
+    SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'loans'
+      AND CONSTRAINT_NAME = 'fk_loans_book'
+);
+SET @migrate_fk := IF(
+    @fk_exists = 0,
+    'ALTER TABLE loans ADD CONSTRAINT fk_loans_book FOREIGN KEY (book_id) REFERENCES books(id)',
+    'DO 0'
+);
+PREPARE migrate_fk FROM @migrate_fk;
+EXECUTE migrate_fk;
+DEALLOCATE PREPARE migrate_fk;
+
+SET @fk_exists := (
+    SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'reservations'
+      AND CONSTRAINT_NAME = 'fk_reservations_reader'
+);
+SET @migrate_fk := IF(
+    @fk_exists = 0,
+    'ALTER TABLE reservations ADD CONSTRAINT fk_reservations_reader FOREIGN KEY (reader_id) REFERENCES readers(id)',
+    'DO 0'
+);
+PREPARE migrate_fk FROM @migrate_fk;
+EXECUTE migrate_fk;
+DEALLOCATE PREPARE migrate_fk;
+
+SET @fk_exists := (
+    SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'reservations'
+      AND CONSTRAINT_NAME = 'fk_reservations_book'
+);
+SET @migrate_fk := IF(
+    @fk_exists = 0,
+    'ALTER TABLE reservations ADD CONSTRAINT fk_reservations_book FOREIGN KEY (book_id) REFERENCES books(id)',
+    'DO 0'
+);
+PREPARE migrate_fk FROM @migrate_fk;
+EXECUTE migrate_fk;
+DEALLOCATE PREPARE migrate_fk;
 
 -- 说明：
 -- 1. 应用启动时 LibraryDatabase::createSchema() 也会做同样的补表补列，

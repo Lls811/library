@@ -2,7 +2,6 @@
 #define LIBRARY_TEAM4_NOTICESPAGE_H
 
 // 队员 4：系统公告管理与展示。
-// 公告保存在 QSettings（JSON 数组），与系统设置使用同一套持久化方式。
 
 #include "../common/library_api.h"
 
@@ -14,16 +13,11 @@ class QLineEdit;
 class QPlainTextEdit;
 class QTableWidget;
 class QLabel;
+class LibraryDatabase;
 
 namespace Library::Team4 {
 
-struct Notice {
-    int id = 0;
-    QString title;
-    QString content;
-    bool published = true;
-    QDateTime createdAt;
-};
+using Notice = Library::NoticeRecord;
 
 class NoticeService
 {
@@ -31,6 +25,8 @@ public:
     NoticeService();
 
     QList<Notice> all() const { return notices; }
+    OperationResult attachDatabase(LibraryDatabase *database);
+    OperationResult reload();
     OperationResult add(const QString &title, const QString &content);
     OperationResult update(int id, const QString &title, const QString &content);
     OperationResult remove(int id);
@@ -38,10 +34,12 @@ public:
 
 private:
     void load();
-    void save() const;
+    bool save();
 
     QList<Notice> notices;
     int nextId = 1;
+    LibraryDatabase *database = nullptr;
+    QString persistenceError;
 };
 
 class NoticesPage final : public QWidget

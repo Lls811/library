@@ -17,8 +17,8 @@ void MainWindow::login()
         return;
     }
 
-    const auto user = username->text().trimmed();
-    const auto pass = password->text();
+    const auto user = loginPage->username().trimmed();
+    const auto pass = loginPage->password();
     Library::Session session;
     bool authenticated = false;
     for (const auto &reader : readers) {
@@ -101,6 +101,7 @@ void MainWindow::login()
     kindPage->setManagementEnabled(session.canManageBooks());
     // 借阅页按角色切换“本人视图/馆员视图”，读者只能给自己借书和预约。
     borrowPage->setSession(session);
+    workerManagementPage->setCurrentUserId(session.userId);
     refreshLoans();
     refreshNotifications();
     saveData();
@@ -113,8 +114,7 @@ void MainWindow::logout()
 {
     audit(QStringLiteral("退出登录"), appContext.session().username);
     appContext.logout();
-    username->clear();
-    password->clear();
+    loginPage->clearInputs();
     pages->setCurrentIndex(0);
 }
 

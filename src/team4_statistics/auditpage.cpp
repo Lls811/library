@@ -1,5 +1,6 @@
 #include "include/team4_statistics/auditpage.h"
 
+#include "include/database/librarydatabase.h"
 #include "include/team4_statistics/team4style.h"
 
 #include <QHBoxLayout>
@@ -18,6 +19,7 @@
 
 namespace {
 constexpr auto kSettingsKey = "auditLogs";
+constexpr auto kDatabaseMigrationKey = "auditLogsMigratedToDatabase";
 constexpr int kMaxEntries = 500;
 }
 
@@ -47,7 +49,7 @@ void AuditLogService::load()
     }
 }
 
-void AuditLogService::save() const
+bool AuditLogService::save()
 {
     QJsonArray array;
     for (const auto &entry : logs) {
@@ -63,28 +65,98 @@ void AuditLogService::save() const
     settings.setValue(QLatin1String(kSettingsKey),
                       QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact)));
     settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        persistenceError = QStringLiteral("无法保存本机操作日志。");
+        return false;
+    }
+    return true;
 }
 
-void AuditLogService::record(const QString &operatorName, const QString &action,
-                             const QString &detail)
+OperationResult AuditLogService::attachDatabase(LibraryDatabase *database)
+{
+    if (!database || !database->isReady()) {
+        return OperationResult::failure(QStringLiteral("数据库未就绪，无法加载操作日志。"));
+    }
+    this->database = database;
+    QSettings settings(QStringLiteral("BooksManagementSystem"), QStringLiteral("Library"));
+    if (!settings.value(QLatin1String(kDatabaseMigrationKey), false).toBool()) {
+        if (!database->importAuditRecords(logs)) {
+            persistenceError = database->lastError();
+            return OperationResult::failure(persistenceError);
+        }
+        settings.setValue(QLatin1String(kDatabaseMigrationKey), true);
+        settings.remove(QLatin1String(kSettingsKey));
+        settings.sync();
+        if (settings.status() != QSettings::NoError) {
+            persistenceError = QStringLiteral("操作日志已迁入数据库，但无法清理本机旧日志。");
+            return OperationResult::failure(persistenceError);
+        }
+    }
+
+    QList<AuditEntry> stored;
+    if (!database->loadAuditRecords(stored)) {
+        persistenceError = database->lastError();
+        return OperationResult::failure(persistenceError);
+    }
+    logs = stored;
+    return OperationResult::success();
+}
+
+OperationResult AuditLogService::reload()
+{
+    if (!database) {
+        load();
+        return OperationResult::success();
+    }
+    QList<AuditEntry> stored;
+    if (!database->loadAuditRecords(stored)) {
+        persistenceError = database->lastError();
+        return OperationResult::failure(persistenceError);
+    }
+    logs = stored;
+    return OperationResult::success();
+}
+
+OperationResult AuditLogService::record(const QString &operatorName, const QString &action,
+                                        const QString &detail)
 {
     AuditEntry entry;
     entry.time = QDateTime::currentDateTime();
     entry.operatorName = operatorName;
     entry.action = action;
     entry.detail = detail;
+    if (database) {
+        qint64 id = 0;
+        if (!database->appendAuditRecord(entry, id)) {
+            persistenceError = database->lastError();
+            return OperationResult::failure(persistenceError);
+        }
+    }
+    const auto previous = logs;
     logs.prepend(entry);
-
     while (logs.size() > kMaxEntries) {
         logs.removeLast();
     }
-    save();
+    if (!database && !save()) {
+        logs = previous;
+        return OperationResult::failure(persistenceError);
+    }
+    return OperationResult::success();
 }
 
-void AuditLogService::clear()
+OperationResult AuditLogService::clear()
 {
+    if (database && !database->clearAuditRecords()) {
+        persistenceError = database->lastError();
+        return OperationResult::failure(persistenceError);
+    }
+    const auto previous = logs;
     logs.clear();
-    save();
+    if (!database && !save()) {
+        logs = previous;
+        return OperationResult::failure(persistenceError);
+    }
+    return OperationResult::success(QStringLiteral("操作日志已清空。"));
 }
 
 AuditPage::AuditPage(AuditLogService *service, QWidget *parent)
@@ -151,6 +223,11 @@ void AuditPage::refresh()
     if (!service) {
         return;
     }
+    const auto loaded = service->reload();
+    if (!loaded.ok) {
+        statusLabel->setText(loaded.message);
+        return;
+    }
 
     const auto keyword = filterEdit->text().trimmed();
     clearFilterButton->setVisible(!keyword.isEmpty());
@@ -198,8 +275,11 @@ void AuditPage::clearAll()
         != QMessageBox::Yes) {
         return;
     }
-    service->clear();
-    refresh();
+    const auto result = service->clear();
+    statusLabel->setText(result.message);
+    if (result.ok) {
+        refresh();
+    }
 }
 
 } // namespace Library::Team4

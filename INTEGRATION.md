@@ -188,6 +188,7 @@ ctest --test-dir build -R team4 --output-on-failure
 
 ## 六、存储说明
 
-系统设置、公告、操作日志都用 `QSettings`（`HKCU\Software\BooksManagementSystem\Library`）持久化，
-不依赖数据库改动。若课程要求入库，`sql/team4_statistics.sql` 已建好三张表，
-按需把 `InformationService` / `NoticeService` / `AuditLogService` 的 `load()/save()` 换成 SQL 即可。
+系统设置、公告和操作日志统一保存在 MySQL 的 `system_settings`、`notices`、
+`audit_logs` 表中。首次启动时会将当前 Windows 用户下已有的 `QSettings` 数据迁入数据库；
+迁移完成后以 MySQL 为唯一数据源。数据库表由应用启动时创建，也可使用
+`sql/team4_statistics.sql` 手动初始化。

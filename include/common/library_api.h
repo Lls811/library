@@ -82,6 +82,21 @@ struct SystemInformation {
     int overdueFineCentsPerDay = 0; //每天逾期罚金
 };
 
+struct NoticeRecord {
+    int id = 0;
+    QString title;
+    QString content;
+    bool published = true;
+    QDateTime createdAt;
+};
+
+struct AuditRecord {
+    QDateTime time;
+    QString operatorName;
+    QString action;
+    QString detail;
+};
+
 //统计信息
 struct Statistics {
     int totalTitles = 0; //图书种类总数

@@ -243,9 +243,9 @@ docs/team2_integration.md                        # 本文件
      refreshLoans();
 ```
 
-## 十、`src/mainwindow_pages.cpp` 与 `src/mainwindow_circulation.cpp`
+## 十、主窗口页面与借阅刷新接入
 
-- `mainwindow_pages.cpp`：删除 `MainWindow::loansPage()` 整个函数（读者/馆员页面保留）；
+- 当前页面集成位于 `src/mainwindow.cpp`；旧的 `src/mainwindow_pages.cpp` 已不再存在；
 - `mainwindow_circulation.cpp`：原来的 `selectedLoan()`、`borrowBook()`、`returnBook()` 全部删除，
   文件只剩一个刷新函数：
 
@@ -268,7 +268,7 @@ mysql -u root -p < sql\team2_circulation.sql
 ```
 
 脚本可重复执行；不执行也可以，程序启动时 `createSchema()` 会自动补建 `reservations` 表和 `renew_count` 列。
-`sql/library_mvp.sql` 没有改动（避免动队长的初始化脚本）。
+`sql/library_mvp.sql` 也包含借阅与预约表的外键定义；已有数据库由启动迁移补齐缺失约束。
 
 ## 十二、构建与验收
 
@@ -292,6 +292,6 @@ ctest --test-dir build -R team2 --output-on-failure
 
 1. 预约 `Ready` 不自动过期、不锁定具体副本；
 2. 罚金只实时计算，未落库；
-3. `LibraryDatabase::save()` 没有事务，预约是最后一段写入；
+3. 业务数据和用户账号由 `saveAll()` 在同一事务提交；团队 4 设置、公告、日志各自使用独立事务/语句；
 4. 借阅记录仍以「读者 + 图书 + 借书日期」定位，同一天重复借同一本书会合并；
 5. 截图待补（`docs/screenshots/team2_borrow_page.png`、`team2_reservation_queue.png`）。

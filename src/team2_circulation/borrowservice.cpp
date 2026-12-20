@@ -1,5 +1,7 @@
 #include "include/team2_circulation/borrowservice.h"
 
+#include "include/database/librarydatabase.h"
+
 #include <QStringList>
 #include <algorithm>
 
@@ -35,6 +37,37 @@ QDate BorrowService::today() const
 void BorrowService::setToday(const QDate &date)
 {
     fixedToday = date;
+}
+
+bool BorrowService::reloadAfterDatabaseWrite(QString &warning)
+{
+    if (!database || !database->isReady()) {
+        warning = QStringLiteral("数据库连接不可用，无法刷新本地业务数据。");
+        return false;
+    }
+
+    QList<Book> latestBooks;
+    QList<Reader> latestReaders;
+    QList<Loan> latestLoans;
+    QList<Reservation> latestReservations;
+    QList<Library::Kind> latestKinds;
+    QList<Library::Worker> latestWorkers;
+    int nextBookId = 1000;
+    int nextReaderId = 1;
+    int nextWorkerId = 10000;
+    if (!database->load(latestBooks, latestReaders, latestLoans, latestReservations,
+                        latestKinds, nextBookId, nextReaderId)
+        || !database->loadUserAccounts(latestReaders, latestWorkers, nextWorkerId)) {
+        warning = database->lastError();
+        return false;
+    }
+
+    books = std::move(latestBooks);
+    readers = std::move(latestReaders);
+    loans = std::move(latestLoans);
+    reservationStore = std::move(latestReservations);
+    warning.clear();
+    return true;
 }
 
 bool BorrowService::isOverdue(const Loan &loan) const
@@ -276,6 +309,20 @@ int BorrowService::promoteNextReservation(int bookId)
 
 OperationResult BorrowService::borrowBook(int readerId, int bookId)
 {
+    if (database) {
+        Loan createdLoan;
+        auto result = database->borrowBook(readerId, bookId, today(),
+                                            rules().loanDays, createdLoan);
+        if (!result.ok) {
+            return result;
+        }
+        QString warning;
+        if (!reloadAfterDatabaseWrite(warning)) {
+            result.message += QStringLiteral(" 数据库已提交，但本地刷新失败：%1").arg(warning);
+        }
+        return result;
+    }
+
     auto *reader = findReader(readerId);
     if (!reader) {
         return OperationResult::failure(QStringLiteral("读者不存在。"));
@@ -323,6 +370,33 @@ OperationResult BorrowService::borrowBook(int readerId, int bookId)
 
 OperationResult BorrowService::returnBook(int readerId, int bookId)
 {
+    if (database) {
+        Loan returnedLoan;
+        int promoted = 0;
+        auto result = database->returnBook(readerId, bookId, today(),
+                                           returnedLoan, promoted);
+        if (!result.ok) {
+            return result;
+        }
+        const int days = overdueDays(returnedLoan);
+        const int fine = days * rules().fineCentsPerDay;
+        result.message = QStringLiteral("还书成功");
+        if (days > 0) {
+            result.message += QStringLiteral("，逾期 %1 天，罚金 %2 元")
+                                  .arg(days)
+                                  .arg(QString::number(fine / 100.0, 'f', 2));
+        }
+        result.message += QStringLiteral("。");
+        if (promoted > 0) {
+            result.message += QStringLiteral("已按预约顺序通知 %1 位排队读者。").arg(promoted);
+        }
+        QString warning;
+        if (!reloadAfterDatabaseWrite(warning)) {
+            result.message += QStringLiteral(" 数据库已提交，但本地刷新失败：%1").arg(warning);
+        }
+        return result;
+    }
+
     Loan *loan = nullptr;
     for (auto &item : loans) {
         if (item.readerId == readerId && item.bookId == bookId && !item.returned) {
@@ -363,6 +437,22 @@ OperationResult BorrowService::returnBook(int readerId, int bookId)
 
 OperationResult BorrowService::renewBook(int readerId, int bookId)
 {
+    if (database) {
+        Loan renewedLoan;
+        const auto rule = rules();
+        auto result = database->renewBook(readerId, bookId, today(),
+                                           rule.loanDays, rule.maxRenewals,
+                                           renewedLoan);
+        if (!result.ok) {
+            return result;
+        }
+        QString warning;
+        if (!reloadAfterDatabaseWrite(warning)) {
+            result.message += QStringLiteral(" 数据库已提交，但本地刷新失败：%1").arg(warning);
+        }
+        return result;
+    }
+
     Loan *loan = nullptr;
     for (auto &item : loans) {
         if (item.readerId == readerId && item.bookId == bookId && !item.returned) {
@@ -398,6 +488,23 @@ OperationResult BorrowService::renewBook(int readerId, int bookId)
 
 OperationResult BorrowService::reserveBook(int readerId, int bookId)
 {
+    if (database) {
+        Reservation createdReservation;
+        auto result = database->reserveBook(readerId, bookId, today(),
+                                            createdReservation);
+        if (!result.ok) {
+            return result;
+        }
+        QString warning;
+        if (!reloadAfterDatabaseWrite(warning)) {
+            result.message = QStringLiteral("预约已提交，当前排队位置可能尚未刷新。");
+        } else {
+            result.message = QStringLiteral("预约成功，当前排在第 %1 位。")
+                                 .arg(queuePosition(bookId, createdReservation.id));
+        }
+        return result;
+    }
+
     auto *reader = findReader(readerId);
     if (!reader) {
         return OperationResult::failure(QStringLiteral("读者不存在。"));
@@ -433,6 +540,31 @@ OperationResult BorrowService::reserveBook(int readerId, int bookId)
 
 OperationResult BorrowService::cancelReservation(int reservationId)
 {
+    if (database) {
+        const auto found = std::find_if(
+            reservationStore.cbegin(), reservationStore.cend(),
+            [reservationId](const Reservation &reservation) {
+                return reservation.id == reservationId;
+            });
+        if (found == reservationStore.cend()) {
+            return OperationResult::failure(QStringLiteral("预约记录不存在。"));
+        }
+        int promoted = 0;
+        auto result = database->cancelReservation(reservationId, today(), promoted);
+        if (!result.ok) {
+            return result;
+        }
+        QString warning;
+        if (!reloadAfterDatabaseWrite(warning)) {
+            result.message += QStringLiteral(" 数据库已提交，但本地刷新失败：%1").arg(warning);
+        } else if (promoted == 0) {
+            result.message = QStringLiteral("已取消预约。");
+        } else {
+            result.message = QStringLiteral("已取消预约，并按顺序通知了下一位预约读者。");
+        }
+        return result;
+    }
+
     Reservation *target = nullptr;
     for (auto &reservation : reservationStore) {
         if (reservation.id == reservationId) {

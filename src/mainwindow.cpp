@@ -124,6 +124,13 @@ MainWindow::MainWindow(QWidget *parent)
         "QGroupBox::title{subcontrol-origin:margin;left:12px;padding:0 4px;color:#1F3A44;}"
     ));
     loadData();
+    borrowService.setDatabase(&database);
+    if (database.isReady()) {
+        bookService.setDatabase(&database);
+        kindService.setDatabase(&database);
+        userService.setDatabase(&database);
+        workerService.setDatabase(&database);
+    }
     if (dataLoaded) {
         syncThread = new QThread(this);
         revisionWatcher = new DatabaseRevisionWatcher;
@@ -195,38 +202,6 @@ void MainWindow::loadData()
     } else {
         statusBar()->showMessage("已连接 MySQL，数据加载完成。", 5000);
     }
-}
-
-void MainWindow::saveData()
-{
-    if (!database.isReady()) {
-        statusBar()->showMessage("数据库不可用，修改仅保存在当前运行中。", 8000);
-        return;
-    }
-    if (!database.saveAll(books, readers, loans, reservations, kinds, workers)) {
-        if (database.lastSaveWasConflict()) {
-            if (reloadCoreData()) {
-                refreshLoadedData();
-                QTimer::singleShot(0, this, [this] {
-                    statusBar()->showMessage(
-                        "其他客户端已修改数据，本次修改未保存；已载入最新数据，请重新操作。",
-                        10000);
-                });
-            } else {
-                const auto message = "并发冲突后重新加载失败：" + database.lastError();
-                QTimer::singleShot(0, this, [this, message] {
-                    statusBar()->showMessage(message, 10000);
-                });
-            }
-            return;
-        }
-        const auto message = "数据保存失败：" + database.lastError();
-        QTimer::singleShot(0, this, [this, message] {
-            statusBar()->showMessage(message, 10000);
-        });
-        return;
-    }
-    observedRevisions.core = database.coreRevision();
 }
 
 bool MainWindow::reloadCoreData()
@@ -459,7 +434,7 @@ void MainWindow::buildMainPage() {
                                                     nextReaderId);
     connect(readerManagementPage, &ReaderManagementPage::dataChanged,
             this, [this] {
-        saveData();
+        observedRevisions.core = database.coreRevision();
         refreshDashboard();
     });
     connect(readerManagementPage, &ReaderManagementPage::loansChanged,
@@ -471,7 +446,10 @@ void MainWindow::buildMainPage() {
     workerManagementPage = new WorkerManagementPage(workerService, workers, readers,
                                                     nextWorkerId);
     connect(workerManagementPage, &WorkerManagementPage::dataChanged,
-            this, &MainWindow::saveData);
+            this, [this] {
+        observedRevisions.core = database.coreRevision();
+        workerManagementPage->refresh();
+    });
     connect(workerManagementPage, &WorkerManagementPage::errorOccurred,
             this, &MainWindow::error);
     addPage(QStringLiteral("馆员管理"), workerManagementPage);
@@ -686,26 +664,27 @@ void MainWindow::buildMainPage() {
         return hasLoanHistory || hasReservationHistory;
     });
     connect(bookManagementPage, &Library::Team1::BookPage::booksChanged, this, [this] {
-        saveData();
+        observedRevisions.core = database.coreRevision();
         refreshBooks();
     });
     connect(bookManagementPage, &Library::Team1::BookPage::statusMessage, this,
             [this](const QString &message) { statusBar()->showMessage(message, 5000); });
     connect(kindPage, &Library::Team1::KindPage::kindsChanged, this, [this] {
-        saveData();
+        observedRevisions.core = database.coreRevision();
         bookManagementPage->refreshKinds();
         refreshBooks();
     });
     connect(kindPage, &Library::Team1::KindPage::statusMessage, this,
             [this](const QString &message) { statusBar()->showMessage(message, 5000); });
-    // 借阅记录/预约变化后统一落库，并刷新图书库存、首页概览和借阅页自身。
+    // 借阅服务在事务提交后刷新工作数据；主窗口只更新受影响页面。
     connect(borrowPage, &Library::Team2::BorrowPage::loansChanged, this, [this] {
-        saveData();
+        observedRevisions.core = database.coreRevision();
         refreshBooks();
         refreshDashboard();
     });
     connect(borrowPage, &Library::Team2::BorrowPage::reservationsChanged, this, [this] {
-        saveData();
+        observedRevisions.core = database.coreRevision();
+        refreshNotifications();
     });
     connect(borrowPage, &Library::Team2::BorrowPage::statusMessage, this,
             [this](const QString &message) { statusBar()->showMessage(message, 5000); });

@@ -596,6 +596,7 @@ OperationResult BorrowPage::borrow(int readerId, int bookId)
                         service.readerLabel(readerId) + " -> " + service.bookLabel(bookId));
     emit statusMessage(result.message);
     emit loansChanged();
+    emit reservationsChanged();
     refresh();
     return result;
 }
@@ -649,6 +650,7 @@ void BorrowPage::returnSelected()
     emit auditRequested(QStringLiteral("还书"),
                         service.readerLabel(loan.readerId) + " -> " + service.bookLabel(loan.bookId));
     emit loansChanged();
+    emit reservationsChanged();
     refresh();
 }
 

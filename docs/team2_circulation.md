@@ -6,16 +6,16 @@
 它只读写 `loans` / `reservations` 两张表和 `MainWindow` 持有的 `books` / `loans` / `reservations`
 内存列表，不改动图书、读者、统计等其它模块的内部实现。
 
-数据流与 team1 / team3 保持一致：
+日常写入通过数据库业务事务完成：
 
 ```
 BorrowPage（页面）
-    -> BorrowService（校验 + 修改内存列表）
-    -> MainWindow::saveData()
-    -> LibraryDatabase::save()（落库）
+    -> BorrowService（编排操作）
+    -> LibraryDatabase（锁定并校验数据库状态，事务写入）
+    -> 提交成功后刷新内存工作数据和页面
 ```
 
-页面不写 SQL，服务不弹窗、不读 `QSettings`，所有借阅规则集中在一处，方便测试。
+页面不写 SQL，服务不弹窗、不读 `QSettings`；数据库事务是借阅库存和状态的权威来源。
 
 ## 二、文件清单
 
@@ -43,13 +43,13 @@ BorrowPage（页面）
 5. `available > 0`（无库存时提示可以先预约）；
 6. 该读者没有这本书的未归还记录。
 
-成功后追加一条 `Loan`（`dueDate = 今天 + 借阅期限`，`renewCount = 0`），`available--`；
-如果该读者本人预约过这本书，预约自动置为 `Fulfilled`。
+成功后，在同一事务内新增 `Loan`（`dueDate = 今天 + 借阅期限`，`renewCount = 0`）、
+扣减库存；如读者持有该书的待取预约，也一并置为 `Fulfilled`。
 
 ### 还书 `returnBook(readerId, bookId)`
 
-找到未归还记录后置 `returned = true`、`returnDate = 今天`、`available++`（不超过总册数）。
-按归还日结算逾期天数与罚金，并在提示里返回；同时把排队中的预约按先后晋升为 `Ready`。
+锁定未归还记录后，在同一事务内置 `returned = true`、记录归还日期、恢复库存（不超过总册数），
+并按预约顺序晋升 `Ready`。按归还日结算逾期天数与罚金，并在提示里返回。重复归还不会再次增加库存。
 
 ### 续借 `renewBook(readerId, bookId)`
 
@@ -112,7 +112,8 @@ struct Reservation {
 - 读者的「我的图书馆」页顶部展示当前借阅、未来 7 天到期、逾期未还、当前可借四项统计；首页仍独立用于搜索、分类和推荐；
 - 馆员/管理员登录：可以替任意可用读者办理，也看到全部借阅与预约；
 - 逾期状态用红色文字标出；表格默认选中第一行，还书/续借按钮只在选中未归还记录时可用；
-- 页面通过 `loansChanged` / `reservationsChanged` 通知队长落库，通过 `auditRequested` 写操作日志。
+- 页面通过 `loansChanged` / `reservationsChanged` 通知主窗口刷新；只有事务提交成功后才发变更信号。
+  `auditRequested` 用于写操作日志。
 - 右上角通知可直接跳转到借阅记录，并自动筛选逾期或未来 7 天内到期的项目。
 - 借阅表格的「即将到期（7 天内）」筛选按当前日期计算，只显示未归还且应还日在今天至未来 7 天内的记录。
 
@@ -125,8 +126,8 @@ struct Reservation {
   `information_schema` 再决定是否 `ALTER`；
 - 应用启动时 `LibraryDatabase::createSchema()` 也会补建表、补列，旧库无需手工迁移。
 
-保存链路：`MainWindow::saveData()` → `LibraryDatabase::save(books, readers, loans, reservations, kinds)`。
-预约按主键 upsert（状态变化才能落库），内存里被移除的预约才会物理删除，取消的预约保留作历史。
+借阅、归还、续借、预约和取消预约均有独立的数据库事务入口；版本递增与业务记录同事务提交。
+预约编号在核心事务锁保护下生成。全量 `saveAll()` 不用于日常借阅写入。
 
 ## 七、测试
 
@@ -147,7 +148,7 @@ ctest --test-dir build -R team2 --output-on-failure
 1. `Ready`（待取书）没有做超时失效，读者一直不来取时会一直保留，需要人工取消；
 2. `Ready` 只按“可借空位”晋升，不锁定具体副本：如果其他读者先把书借走，待取书的读者会拿不到书；
 3. 罚金只做实时计算，没有落库、也没有“缴费”流程；
-4. 业务数据与用户账号现由同一数据库事务提交；系统设置、公告和操作日志使用独立写入，失败时分别报告；
+4. 核心版本行会串行化应用内的核心写事务，适合当前小规模部署；若写入并发量提高，应拆分版本锁或采用行版本，避免全局锁成为瓶颈；
 5. 借阅记录沿用“读者 + 图书 + 借书日期”定位，同一读者同一天两次借同一本书会被合并成一条。
 
 ## 九、截图

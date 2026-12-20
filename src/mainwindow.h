@@ -51,7 +51,7 @@ private slots:
     void refreshNotifications();
 
 private:
-    void loadData(); void saveData();
+    void loadData();
     bool reloadCoreData();
     void refreshLoadedData();
     void syncRemoteChanges(qint64 core, qint64 settings, qint64 notices, qint64 audit);
@@ -80,7 +80,7 @@ private:
     QList<QWidget *> mainPages;
     Library::Team2::BorrowPage *borrowPage = nullptr;
     Library::Team4::NoticesPage *noticesPage = nullptr;
-    // 这些列表是界面运行期间的工作数据；每次修改后由 saveData() 持久化。
+    // 这些列表用于页面展示；常规变更由服务以单条数据库事务持久化。
     QList<Book> books; QList<Reader> readers; QList<Loan> loans;
     QList<Reservation> reservations;
     QList<Library::Kind> kinds;

@@ -39,8 +39,8 @@ public slots:
     void refresh();
 
 signals:
-    void loansChanged();                       //借阅记录变化，队长需要 saveData()
-    void reservationsChanged();                //预约变化，队长需要 saveData()
+    void loansChanged();                       //借阅事务提交后刷新图书和统计页面
+    void reservationsChanged();                //预约事务提交后刷新相关提醒
     void statusMessage(const QString &message); //成功提示，显示在状态栏
     void auditRequested(const QString &action, const QString &detail); //操作日志
 

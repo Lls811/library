@@ -1,5 +1,7 @@
 #include "include/team1_books/bookservice.h"
 
+#include "include/database/librarydatabase.h"
+
 namespace Library::Team1 {
 namespace {
 
@@ -69,6 +71,12 @@ OperationResult KindService::saveKind(const Kind &kind)
 
     if (isNew) {
         candidate.id = nextKindId();
+        if (database) {
+            const auto saved = database->saveKindRecord(candidate);
+            if (!saved.ok) {
+                return saved;
+            }
+        }
         kinds.append(candidate);
         return OperationResult::success(
             QStringLiteral("分类“%1”已新增，编号 %2。").arg(candidate.name).arg(candidate.id));
@@ -77,6 +85,12 @@ OperationResult KindService::saveKind(const Kind &kind)
     // 分类改名时同步更新图书的 category 字段，避免图书“找不到分类”。
     const auto oldName = kinds.at(index).name;
     const bool renamed = oldName != candidate.name;
+    if (database) {
+        const auto saved = database->saveKindRecord(candidate, oldName, &kinds.at(index));
+        if (!saved.ok) {
+            return saved;
+        }
+    }
     if (renamed) {
         for (auto &book : books) {
             if (book.category.compare(oldName, Qt::CaseInsensitive) == 0) {
@@ -107,6 +121,12 @@ OperationResult KindService::disableKind(int kindId)
 
     const auto name = kinds.at(index).name;
     const int affected = bookCount(name);
+    if (database) {
+        const auto saved = database->setKindEnabled(kindId, false);
+        if (!saved.ok) {
+            return saved;
+        }
+    }
     kinds[index].enabled = false;
     return OperationResult::success(
         QStringLiteral("分类“%1”已停用，该分类下现有 %2 种在架图书（仍可查询和编辑）。")
@@ -125,6 +145,12 @@ OperationResult KindService::enableKind(int kindId)
     }
 
     const auto name = kinds.at(index).name;
+    if (database) {
+        const auto saved = database->setKindEnabled(kindId, true);
+        if (!saved.ok) {
+            return saved;
+        }
+    }
     kinds[index].enabled = true;
     return OperationResult::success(QStringLiteral("分类“%1”已启用。").arg(name));
 }
@@ -150,6 +176,12 @@ OperationResult KindService::removeKind(int kindId)
                 .arg(count));
     }
 
+    if (database) {
+        const auto removed = database->removeKindRecord(kinds.at(index));
+        if (!removed.ok) {
+            return removed;
+        }
+    }
     kinds.removeAt(index);
     return OperationResult::success(QStringLiteral("分类“%1”已删除。").arg(name));
 }

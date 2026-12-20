@@ -1,6 +1,7 @@
 #include "include/team3_users/userservice.h"
 
 #include "include/team3_users/accountsecurity.h"
+#include "include/database/librarydatabase.h"
 
 namespace Library::Team3 {
 namespace {
@@ -28,6 +29,13 @@ bool usernameAvailable(const QString &username, int exceptId,
 UserService::UserService(QList<Reader> &readerList, const QList<Worker> &workerList)
     : readers(readerList), workers(workerList)
 {
+}
+
+OperationResult UserService::persist(const Reader &reader, bool isNew,
+                                     const Reader *expected)
+{
+    return database ? database->saveReaderAccount(reader, isNew, expected)
+                    : OperationResult::success();
 }
 
 QList<Reader> UserService::searchReaders(const QString &keyword) const
@@ -63,6 +71,10 @@ OperationResult UserService::saveReader(const Reader &reader)
             updated.username = updated.username.trimmed();
             updated.passwordSalt = existing.passwordSalt;
             updated.passwordHash = existing.passwordHash;
+            const auto saved = persist(updated, false, &existing);
+            if (!saved.ok) {
+                return saved;
+            }
             existing = updated;
             return OperationResult::success(QStringLiteral("读者信息已更新。"));
         }
@@ -97,6 +109,10 @@ OperationResult UserService::createReader(Reader reader, const QString &password
     reader.username = reader.username.trimmed();
     reader.passwordSalt = AccountSecurity::createSalt();
     reader.passwordHash = AccountSecurity::hashPassword(password, reader.passwordSalt);
+    const auto saved = persist(reader, true);
+    if (!saved.ok) {
+        return saved;
+    }
     readers.append(reader);
     return OperationResult::success(QStringLiteral("读者账号已创建。"));
 }
@@ -105,7 +121,13 @@ OperationResult UserService::setReaderEnabled(int readerId, bool enabled)
 {
     for (auto &reader : readers) {
         if (reader.id == readerId) {
-            reader.enabled = enabled;
+            auto updated = reader;
+            updated.enabled = enabled;
+            const auto saved = persist(updated, false, &reader);
+            if (!saved.ok) {
+                return saved;
+            }
+            reader = updated;
             return OperationResult::success(enabled ? QStringLiteral("读者账号已启用。")
                                                     : QStringLiteral("读者账号已停用。"));
         }
@@ -117,7 +139,13 @@ OperationResult UserService::setReaderBlacklisted(int readerId, bool blacklisted
 {
     for (auto &reader : readers) {
         if (reader.id == readerId) {
-            reader.blacklisted = blacklisted;
+            auto updated = reader;
+            updated.blacklisted = blacklisted;
+            const auto saved = persist(updated, false, &reader);
+            if (!saved.ok) {
+                return saved;
+            }
+            reader = updated;
             return OperationResult::success(blacklisted ? QStringLiteral("读者已加入黑名单。")
                                                         : QStringLiteral("读者已移出黑名单。"));
         }
@@ -132,8 +160,14 @@ OperationResult UserService::changeReaderPassword(int readerId, const QString &p
     }
     for (auto &reader : readers) {
         if (reader.id == readerId) {
-            reader.passwordSalt = AccountSecurity::createSalt();
-            reader.passwordHash = AccountSecurity::hashPassword(password, reader.passwordSalt);
+            auto updated = reader;
+            updated.passwordSalt = AccountSecurity::createSalt();
+            updated.passwordHash = AccountSecurity::hashPassword(password, updated.passwordSalt);
+            const auto saved = persist(updated, false, &reader);
+            if (!saved.ok) {
+                return saved;
+            }
+            reader = updated;
             return OperationResult::success(QStringLiteral("读者密码已修改。"));
         }
     }
@@ -144,7 +178,15 @@ OperationResult UserService::recordReaderLogin(int readerId, const QDateTime &da
 {
     for (auto &reader : readers) {
         if (reader.id == readerId) {
-            reader.lastLogin = dateTime;
+            auto updated = reader;
+            updated.lastLogin = dateTime;
+            if (database) {
+                const auto saved = database->recordReaderLogin(readerId, dateTime);
+                if (!saved.ok) {
+                    return saved;
+                }
+            }
+            reader = updated;
             return OperationResult::success();
         }
     }

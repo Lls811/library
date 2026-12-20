@@ -293,6 +293,190 @@ private slots:
                                      firstKinds, firstWorkers),
                  qPrintable(firstClient.lastError()));
     }
+
+    void circulationCommandsAreTransactionalAcrossClients()
+    {
+        LibraryDatabase firstClient;
+        LibraryDatabase secondClient;
+        QVERIFY2(firstClient.open(), qPrintable(firstClient.lastError()));
+        QVERIFY2(secondClient.open(), qPrintable(secondClient.lastError()));
+
+        QList<Book> books;
+        QList<Reader> readers;
+        QList<Loan> loans;
+        QList<Reservation> reservations;
+        QList<Library::Kind> kinds;
+        int nextBookId = 0;
+        int nextReaderId = 0;
+        QVERIFY2(firstClient.load(books, readers, loans, reservations, kinds,
+                                  nextBookId, nextReaderId),
+                 qPrintable(firstClient.lastError()));
+        int readerId = 0;
+        int bookId = 0;
+        int originalAvailable = 0;
+        for (const auto &book : books) {
+            if (book.archived || book.available <= 0) {
+                continue;
+            }
+            const bool hasReadyReservation = std::any_of(
+                reservations.cbegin(), reservations.cend(),
+                [&book](const Reservation &reservation) {
+                    return reservation.bookId == book.id
+                           && reservation.state == ReservationState::Ready;
+                });
+            if (hasReadyReservation) {
+                continue;
+            }
+            for (const auto &reader : readers) {
+                const bool alreadyBorrowed = std::any_of(
+                    loans.cbegin(), loans.cend(),
+                    [&book, &reader](const Loan &loan) {
+                        return loan.bookId == book.id && loan.readerId == reader.id
+                               && (!loan.returned
+                                   || loan.borrowDate == QDate::currentDate());
+                    });
+                if (!reader.enabled || reader.blacklisted || alreadyBorrowed) {
+                    continue;
+                }
+                readerId = reader.id;
+                bookId = book.id;
+                originalAvailable = book.available;
+                break;
+            }
+            if (readerId > 0) {
+                break;
+            }
+        }
+        QVERIFY(readerId > 0);
+        QVERIFY(bookId > 0);
+
+        Loan borrowedLoan;
+        const auto borrow = firstClient.borrowBook(readerId, bookId, QDate::currentDate(),
+                                                   30, borrowedLoan);
+        QVERIFY2(borrow.ok, qPrintable(borrow.message));
+        const auto duplicateBorrow = secondClient.borrowBook(
+            readerId, bookId, QDate::currentDate(), 30, borrowedLoan);
+        QVERIFY(!duplicateBorrow.ok);
+
+        Loan renewedLoan;
+        const auto renew = firstClient.renewBook(readerId, bookId, QDate::currentDate(),
+                                                 30, 1, renewedLoan);
+        QVERIFY2(renew.ok, qPrintable(renew.message));
+        QCOMPARE(renewedLoan.renewCount, 1);
+
+        Loan returnedLoan;
+        int promoted = 0;
+        const auto returned = firstClient.returnBook(readerId, bookId, QDate::currentDate(),
+                                                     returnedLoan, promoted);
+        QVERIFY2(returned.ok, qPrintable(returned.message));
+        const auto duplicateReturn = secondClient.returnBook(
+            readerId, bookId, QDate::currentDate(), returnedLoan, promoted);
+        QVERIFY(!duplicateReturn.ok);
+
+        QList<Book> reloadedBooks;
+        QList<Reader> reloadedReaders;
+        QList<Loan> reloadedLoans;
+        QList<Reservation> reloadedReservations;
+        QList<Library::Kind> reloadedKinds;
+        QVERIFY2(firstClient.load(reloadedBooks, reloadedReaders, reloadedLoans,
+                                  reloadedReservations, reloadedKinds,
+                                  nextBookId, nextReaderId),
+                 qPrintable(firstClient.lastError()));
+        const auto storedBook = std::find_if(
+            reloadedBooks.cbegin(), reloadedBooks.cend(),
+            [bookId](const Book &book) { return book.id == bookId; });
+        QVERIFY(storedBook != reloadedBooks.cend());
+        QCOMPARE(storedBook->available, originalAvailable);
+        const auto storedLoan = std::find_if(
+            reloadedLoans.cbegin(), reloadedLoans.cend(),
+            [readerId, bookId](const Loan &loan) {
+                return loan.readerId == readerId && loan.bookId == bookId
+                       && loan.borrowDate == QDate::currentDate();
+            });
+        QVERIFY(storedLoan != reloadedLoans.cend());
+        QVERIFY(storedLoan->returned);
+        QCOMPARE(storedLoan->renewCount, 1);
+    }
+
+    void catalogAndAccountWritesUpdateOnlyTheirTargetRecord()
+    {
+        LibraryDatabase database;
+        QVERIFY2(database.open(), qPrintable(database.lastError()));
+        QList<Book> books;
+        QList<Reader> readers;
+        QList<Loan> loans;
+        QList<Reservation> reservations;
+        QList<Library::Kind> kinds;
+        int nextBookId = 0;
+        int nextReaderId = 0;
+        QVERIFY2(database.load(books, readers, loans, reservations, kinds,
+                               nextBookId, nextReaderId),
+                 qPrintable(database.lastError()));
+        QList<Library::Worker> workers;
+        int nextWorkerId = 0;
+        QVERIFY2(database.loadUserAccounts(readers, workers, nextWorkerId),
+                 qPrintable(database.lastError()));
+        QVERIFY(books.size() >= 2);
+
+        const Book originalBook = books.first();
+        const QString secondBookTitle = books.at(1).title;
+        LibraryDatabase staleClient;
+        QVERIFY2(staleClient.open(), qPrintable(staleClient.lastError()));
+        QList<Book> staleBooks;
+        QList<Reader> staleReaders;
+        QList<Loan> staleLoans;
+        QList<Reservation> staleReservations;
+        QList<Library::Kind> staleKinds;
+        QVERIFY2(staleClient.load(staleBooks, staleReaders, staleLoans,
+                                  staleReservations, staleKinds,
+                                  nextBookId, nextReaderId),
+                 qPrintable(staleClient.lastError()));
+        Book updatedBook = originalBook;
+        updatedBook.title = QStringLiteral("single-record transaction probe");
+        auto bookSave = database.saveBookRecord(updatedBook, false, &originalBook);
+        QVERIFY2(bookSave.ok, qPrintable(bookSave.message));
+        Book staleUpdate = staleBooks.first();
+        staleUpdate.title = QStringLiteral("stale book update must be rejected");
+        const auto staleSave = database.saveBookRecord(staleUpdate, false, &staleBooks.first());
+        QVERIFY(!staleSave.ok);
+        QVERIFY(staleSave.message.contains(QStringLiteral("其他客户端修改")));
+        const auto staleDelete = database.removeBookRecord(staleBooks.first());
+        QVERIFY(!staleDelete.ok);
+        QVERIFY(staleDelete.message.contains(QStringLiteral("其他客户端修改")));
+
+        QList<Book> afterBookWrite;
+        QList<Reader> loadedReaders;
+        QList<Loan> loadedLoans;
+        QList<Reservation> loadedReservations;
+        QList<Library::Kind> loadedKinds;
+        QVERIFY2(database.load(afterBookWrite, loadedReaders, loadedLoans, loadedReservations,
+                               loadedKinds, nextBookId, nextReaderId),
+                 qPrintable(database.lastError()));
+        QCOMPARE(afterBookWrite.first().title, updatedBook.title);
+        QCOMPARE(afterBookWrite.at(1).title, secondBookTitle);
+        bookSave = database.saveBookRecord(originalBook, false, &updatedBook);
+        QVERIFY2(bookSave.ok, qPrintable(bookSave.message));
+
+        auto reader = std::find_if(readers.begin(), readers.end(),
+                                   [](const Reader &item) { return !item.username.isEmpty(); });
+        QVERIFY(reader != readers.end());
+        const Reader originalReader = *reader;
+        auto updatedReader = originalReader;
+        updatedReader.phone = QStringLiteral("single-record-test");
+        QVERIFY2(database.saveReaderAccount(updatedReader, false, &originalReader).ok,
+                 "Reader account save failed");
+        QVERIFY2(database.saveReaderAccount(originalReader, false, &updatedReader).ok,
+                 "Reader account restore failed");
+
+        QVERIFY(!workers.isEmpty());
+        const auto originalWorker = workers.first();
+        auto updatedWorker = originalWorker;
+        updatedWorker.name += QStringLiteral(" test");
+        auto workerResult = database.saveWorkerAccount(updatedWorker, false, &originalWorker);
+        QVERIFY2(workerResult.ok, qPrintable(workerResult.message));
+        workerResult = database.saveWorkerAccount(originalWorker, false, &updatedWorker);
+        QVERIFY2(workerResult.ok, qPrintable(workerResult.message));
+    }
 };
 
 QTEST_GUILESS_MAIN(MysqlConnectionTest)

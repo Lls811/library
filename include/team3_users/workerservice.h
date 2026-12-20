@@ -7,6 +7,8 @@
 
 #include "../common/library_api.h"
 
+class LibraryDatabase;
+
 namespace Library::Team3 {
 
 class WorkerService final : public IWorkerService
@@ -22,10 +24,15 @@ public:
     OperationResult changeWorkerPassword(int workerId, const QString &password) override;
     OperationResult recordWorkerLogin(int workerId, const QDate &date) override;
     OperationResult createWorker(Worker worker, const QString &password);
+    void setDatabase(LibraryDatabase *database) { this->database = database; }
 
 private:
+    OperationResult persist(const Worker &worker, bool isNew = false,
+                            const Worker *expected = nullptr);
+
     QList<Worker> &workers;
     const QList<Reader> &readers;
+    LibraryDatabase *database = nullptr;
 };
 
 }

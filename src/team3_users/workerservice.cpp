@@ -1,6 +1,7 @@
 #include "include/team3_users/workerservice.h"
 
 #include "include/team3_users/accountsecurity.h"
+#include "include/database/librarydatabase.h"
 
 namespace Library::Team3 {
 namespace {
@@ -34,6 +35,13 @@ bool validStaffRole(WorkerRole role)
 WorkerService::WorkerService(QList<Worker> &workerList, const QList<Reader> &readerList)
     : workers(workerList), readers(readerList)
 {
+}
+
+OperationResult WorkerService::persist(const Worker &worker, bool isNew,
+                                       const Worker *expected)
+{
+    return database ? database->saveWorkerAccount(worker, isNew, expected)
+                    : OperationResult::success();
 }
 
 QList<Worker> WorkerService::listWorkers() const
@@ -93,6 +101,10 @@ OperationResult WorkerService::saveWorker(const Worker &worker)
             updated.passwordSalt = existing.passwordSalt;
             updated.passwordHash = existing.passwordHash;
             updated.lastLoginDate = existing.lastLoginDate;
+            const auto saved = persist(updated, false, &existing);
+            if (!saved.ok) {
+                return saved;
+            }
             existing = updated;
             return OperationResult::success(QStringLiteral("馆员信息已更新。"));
         }
@@ -136,6 +148,10 @@ OperationResult WorkerService::createWorker(Worker worker, const QString &passwo
     worker.username = worker.username.trimmed();
     worker.passwordSalt = AccountSecurity::createSalt();
     worker.passwordHash = AccountSecurity::hashPassword(password, worker.passwordSalt);
+    const auto saved = persist(worker, true);
+    if (!saved.ok) {
+        return saved;
+    }
     workers.append(worker);
     return OperationResult::success(QStringLiteral("馆员账号已创建。"));
 }
@@ -149,7 +165,13 @@ OperationResult WorkerService::setWorkerEnabled(int workerId, bool enabled)
 {
     for (auto &worker : workers) {
         if (worker.id == workerId) {
-            worker.enabled = enabled;
+            auto updated = worker;
+            updated.enabled = enabled;
+            const auto saved = persist(updated, false, &worker);
+            if (!saved.ok) {
+                return saved;
+            }
+            worker = updated;
             return OperationResult::success(enabled ? QStringLiteral("馆员账号已启用。")
                                                     : QStringLiteral("馆员账号已停用。"));
         }
@@ -164,8 +186,14 @@ OperationResult WorkerService::changeWorkerPassword(int workerId, const QString 
     }
     for (auto &worker : workers) {
         if (worker.id == workerId) {
-            worker.passwordSalt = AccountSecurity::createSalt();
-            worker.passwordHash = AccountSecurity::hashPassword(password, worker.passwordSalt);
+            auto updated = worker;
+            updated.passwordSalt = AccountSecurity::createSalt();
+            updated.passwordHash = AccountSecurity::hashPassword(password, updated.passwordSalt);
+            const auto saved = persist(updated, false, &worker);
+            if (!saved.ok) {
+                return saved;
+            }
+            worker = updated;
             return OperationResult::success(QStringLiteral("馆员密码已修改。"));
         }
     }
@@ -176,6 +204,12 @@ OperationResult WorkerService::recordWorkerLogin(int workerId, const QDate &date
 {
     for (auto &worker : workers) {
         if (worker.id == workerId) {
+            if (database) {
+                const auto saved = database->recordWorkerLogin(workerId, date);
+                if (!saved.ok) {
+                    return saved;
+                }
+            }
             worker.lastLoginDate = date;
             return OperationResult::success();
         }

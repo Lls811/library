@@ -6,9 +6,8 @@
 // 只通过 IBookService 查询图书，不改动图书模块页面。
 //
 // 设计说明：
-//   1. 数据流与 team1_books / team3_users 一致：
-//      页面 -> BorrowService 校验并修改 MainWindow 持有的内存列表
-//      -> 队长调用 LibraryDatabase::save() 持久化。
+//   1. 运行时通过 LibraryDatabase 在单个事务中校验并提交借还/预约操作，
+//      提交成功后再刷新 MainWindow 持有的内存列表。
 //   2. 服务层不写 SQL；借阅记录、预约记录都由 database 层统一存取。
 //   3. 借阅期限、最多续借次数、逾期罚金从 IInformationService 读取，
 //      没有注入时退化为默认值（30 天 / 1 次 / 0 分），保证单元测试不依赖 Qt 设置。
@@ -20,6 +19,8 @@
 #include <QDate>
 #include <QList>
 #include <QString>
+
+class LibraryDatabase;
 
 namespace Library::Team2 {
 
@@ -86,6 +87,7 @@ public:
     int fineCents(const Loan &loan) const;
     QDate today() const;
     void setToday(const QDate &date); //测试注入固定日期；无效日期表示恢复系统日期
+    void setDatabase(LibraryDatabase *database) { this->database = database; }
 
     // ---- 查找辅助（页面和队长集成使用）----
     const Loan *findActiveLoan(int readerId, int bookId) const;
@@ -109,12 +111,14 @@ private:
     // 按库存空位把排队中的预约依次晋升为 Ready，返回本次晋升的数量。
     int promoteNextReservation(int bookId);
     LoanView buildView(const Loan &loan, const BorrowRules &rules) const;
+    bool reloadAfterDatabaseWrite(QString &warning);
 
     QList<Book> &books;
     QList<Loan> &loans;
     QList<Reservation> &reservationStore;
     QList<Reader> &readers;
     const IInformationService *information = nullptr;
+    LibraryDatabase *database = nullptr;
     QDate fixedToday; //测试注入的日期，无效时使用 QDate::currentDate()
 };
 

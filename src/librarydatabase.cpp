@@ -521,6 +521,21 @@ bool LibraryDatabase::checkCoreRevision()
     return true;
 }
 
+bool LibraryDatabase::lockCoreRevision()
+{
+    QSqlQuery query(*database);
+    if (!query.exec("SELECT revision FROM data_revisions "
+                    "WHERE domain='core' FOR UPDATE")
+        || !query.next()) {
+        setError(query.lastError().text().isEmpty()
+                     ? QStringLiteral("无法锁定核心数据版本记录。")
+                     : query.lastError().text());
+        return false;
+    }
+    query.finish();
+    return true;
+}
+
 bool LibraryDatabase::incrementRevision(const QString &domain)
 {
     QSqlQuery query(*database);
@@ -595,6 +610,582 @@ bool LibraryDatabase::saveAll(const QList<Book> &books, const QList<Reader> &rea
     }
     ++coreRevisionValue;
     return true;
+}
+
+Library::OperationResult LibraryDatabase::borrowBook(
+    int readerId, int bookId, const QDate &borrowDate, int loanDays, Loan &createdLoan)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法办理借阅。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    QSqlQuery reader(*database);
+    reader.prepare("SELECT u.enabled,u.blacklisted FROM readers r "
+                   "LEFT JOIN users u ON u.id=r.id WHERE r.id=? FOR UPDATE");
+    reader.addBindValue(readerId);
+    if (!reader.exec()) {
+        setError(reader.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!reader.next()) {
+        return Library::OperationResult::failure(QStringLiteral("读者不存在。"));
+    }
+    if (!reader.value(0).isNull() && !reader.value(0).toBool()) {
+        return Library::OperationResult::failure(QStringLiteral("该读者账号已停用，不能办理借阅。"));
+    }
+    if (reader.value(1).toBool()) {
+        return Library::OperationResult::failure(QStringLiteral("该读者已被列入黑名单，不能办理借阅。"));
+    }
+    reader.finish();
+
+    QSqlQuery book(*database);
+    book.prepare("SELECT available,archived FROM books WHERE id=? FOR UPDATE");
+    book.addBindValue(bookId);
+    if (!book.exec()) {
+        setError(book.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!book.next()) {
+        return Library::OperationResult::failure(QStringLiteral("图书不存在。"));
+    }
+    const int available = book.value(0).toInt();
+    const bool archived = book.value(1).toBool();
+    book.finish();
+    if (archived) {
+        return Library::OperationResult::failure(QStringLiteral("该图书已下架，不能借阅。"));
+    }
+    if (available <= 0) {
+        return Library::OperationResult::failure(QStringLiteral("该书暂无可借库存，可以先预约。"));
+    }
+
+    QSqlQuery readyReservation(*database);
+    readyReservation.prepare("SELECT reader_id FROM reservations WHERE book_id=? AND state=1 "
+                             "ORDER BY created_date,id LIMIT 1 FOR UPDATE");
+    readyReservation.addBindValue(bookId);
+    if (!readyReservation.exec()) {
+        setError(readyReservation.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (readyReservation.next() && readyReservation.value(0).toInt() != readerId) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该图书已为预约读者保留，请按预约顺序办理。"));
+    }
+    readyReservation.finish();
+
+    QSqlQuery activeLoan(*database);
+    activeLoan.prepare("SELECT id FROM loans WHERE reader_id=? AND book_id=? "
+                       "AND returned=0 LIMIT 1 FOR UPDATE");
+    activeLoan.addBindValue(readerId);
+    activeLoan.addBindValue(bookId);
+    if (!activeLoan.exec()) {
+        setError(activeLoan.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (activeLoan.next()) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该读者已借阅此书，尚未归还。"));
+    }
+    activeLoan.finish();
+
+    QSqlQuery updateBook(*database);
+    updateBook.prepare("UPDATE books SET available=available-1 "
+                       "WHERE id=? AND available>0 AND archived=0");
+    updateBook.addBindValue(bookId);
+    if (!updateBook.exec()) {
+        setError(updateBook.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (updateBook.numRowsAffected() != 1) {
+        return Library::OperationResult::failure(
+            QStringLiteral("图书库存刚刚发生变化，请刷新后重试。"));
+    }
+
+    const QDate dueDate = borrowDate.addDays(qBound(1, loanDays, 365));
+    QSqlQuery insertLoan(*database);
+    insertLoan.prepare("INSERT INTO loans(reader_id,book_id,borrow_date,due_date,"
+                       "return_date,returned,renew_count) VALUES(?,?,?,?,NULL,0,0)");
+    insertLoan.addBindValue(readerId);
+    insertLoan.addBindValue(bookId);
+    insertLoan.addBindValue(borrowDate);
+    insertLoan.addBindValue(dueDate);
+    if (!insertLoan.exec()) {
+        setError(insertLoan.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    QSqlQuery fulfillReservation(*database);
+    fulfillReservation.prepare("UPDATE reservations SET state=2,ready_date=NULL "
+                               "WHERE reader_id=? AND book_id=? AND state=1");
+    fulfillReservation.addBindValue(readerId);
+    fulfillReservation.addBindValue(bookId);
+    if (!fulfillReservation.exec()) {
+        setError(fulfillReservation.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    createdLoan = {readerId, bookId, borrowDate, dueDate, {}, false, 0};
+    return Library::OperationResult::success(
+        QStringLiteral("借书成功，应还日期 %1。").arg(dueDate.toString(QStringLiteral("yyyy-MM-dd"))));
+}
+
+Library::OperationResult LibraryDatabase::returnBook(
+    int readerId, int bookId, const QDate &returnDate, Loan &returnedLoan,
+    int &promotedReservations)
+{
+    promotedReservations = 0;
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法办理归还。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    QSqlQuery book(*database);
+    book.prepare("SELECT total,available FROM books WHERE id=? FOR UPDATE");
+    book.addBindValue(bookId);
+    if (!book.exec()) {
+        setError(book.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!book.next()) {
+        return Library::OperationResult::failure(QStringLiteral("图书不存在。"));
+    }
+    const int available = book.value(1).toInt();
+    book.finish();
+
+    QSqlQuery activeLoan(*database);
+    activeLoan.prepare("SELECT id,borrow_date,due_date,renew_count FROM loans "
+                       "WHERE reader_id=? AND book_id=? AND returned=0 "
+                       "ORDER BY id LIMIT 1 FOR UPDATE");
+    activeLoan.addBindValue(readerId);
+    activeLoan.addBindValue(bookId);
+    if (!activeLoan.exec()) {
+        setError(activeLoan.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!activeLoan.next()) {
+        return Library::OperationResult::failure(
+            QStringLiteral("没有找到该读者这本书的待归还记录。"));
+    }
+    const int loanId = activeLoan.value(0).toInt();
+    returnedLoan = {readerId, bookId, activeLoan.value(1).toDate(),
+                    activeLoan.value(2).toDate(), returnDate, true,
+                    activeLoan.value(3).toInt()};
+    activeLoan.finish();
+
+    QSqlQuery updateLoan(*database);
+    updateLoan.prepare("UPDATE loans SET returned=1,return_date=? "
+                       "WHERE id=? AND returned=0");
+    updateLoan.addBindValue(returnDate);
+    updateLoan.addBindValue(loanId);
+    if (!updateLoan.exec()) {
+        setError(updateLoan.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (updateLoan.numRowsAffected() != 1) {
+        return Library::OperationResult::failure(
+            QStringLiteral("借阅记录已被其他客户端处理，请刷新后重试。"));
+    }
+
+    QSqlQuery updateBook(*database);
+    updateBook.prepare("UPDATE books SET available=LEAST(total,available+1) WHERE id=?");
+    updateBook.addBindValue(bookId);
+    if (!updateBook.exec()) {
+        setError(updateBook.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    QSqlQuery readyCountQuery(*database);
+    readyCountQuery.prepare("SELECT COUNT(*) FROM reservations "
+                            "WHERE book_id=? AND state=1");
+    readyCountQuery.addBindValue(bookId);
+    if (!readyCountQuery.exec() || !readyCountQuery.next()) {
+        setError(readyCountQuery.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    const int readyCount = readyCountQuery.value(0).toInt();
+    readyCountQuery.finish();
+
+    QSqlQuery newAvailability(*database);
+    newAvailability.prepare("SELECT available FROM books WHERE id=?");
+    newAvailability.addBindValue(bookId);
+    if (!newAvailability.exec() || !newAvailability.next()) {
+        setError(newAvailability.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    int readySlots = qMax(0, newAvailability.value(0).toInt() - readyCount);
+    newAvailability.finish();
+
+    QSqlQuery waiting(*database);
+    waiting.prepare("SELECT id FROM reservations WHERE book_id=? AND state=0 "
+                    "ORDER BY created_date,id LIMIT ?");
+    waiting.addBindValue(bookId);
+    waiting.addBindValue(readySlots);
+    if (!waiting.exec()) {
+        setError(waiting.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    QList<int> promotedIds;
+    while (waiting.next()) {
+        promotedIds.append(waiting.value(0).toInt());
+    }
+    waiting.finish();
+    QSqlQuery promote(*database);
+    promote.prepare("UPDATE reservations SET state=1,ready_date=? "
+                    "WHERE id=? AND state=0");
+    for (const int reservationId : promotedIds) {
+        promote.addBindValue(returnDate);
+        promote.addBindValue(reservationId);
+        if (!promote.exec()) {
+            setError(promote.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (promote.numRowsAffected() == 1) {
+            ++promotedReservations;
+        }
+        promote.finish();
+    }
+
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::renewBook(
+    int readerId, int bookId, const QDate &today, int loanDays, int maxRenewals,
+    Loan &renewedLoan)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法办理续借。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    QSqlQuery activeLoan(*database);
+    activeLoan.prepare("SELECT id,borrow_date,due_date,renew_count FROM loans "
+                       "WHERE reader_id=? AND book_id=? AND returned=0 "
+                       "ORDER BY id LIMIT 1 FOR UPDATE");
+    activeLoan.addBindValue(readerId);
+    activeLoan.addBindValue(bookId);
+    if (!activeLoan.exec()) {
+        setError(activeLoan.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!activeLoan.next()) {
+        return Library::OperationResult::failure(
+            QStringLiteral("没有找到该读者这本书的借阅记录。"));
+    }
+    const int loanId = activeLoan.value(0).toInt();
+    renewedLoan = {readerId, bookId, activeLoan.value(1).toDate(),
+                   activeLoan.value(2).toDate(), {}, false,
+                   activeLoan.value(3).toInt()};
+    activeLoan.finish();
+    if (renewedLoan.dueDate < today) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该书已逾期，请先归还后再借。"));
+    }
+    if (renewedLoan.renewCount >= qMax(0, maxRenewals)) {
+        return Library::OperationResult::failure(
+            QStringLiteral("最多续借 %1 次，已达上限，请先归还。").arg(maxRenewals));
+    }
+
+    QSqlQuery reservation(*database);
+    reservation.prepare("SELECT 1 FROM reservations WHERE book_id=? AND reader_id<>? "
+                        "AND state IN (0,1) LIMIT 1 FOR UPDATE");
+    reservation.addBindValue(bookId);
+    reservation.addBindValue(readerId);
+    if (!reservation.exec()) {
+        setError(reservation.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (reservation.next()) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该书有其他读者预约，不能续借。"));
+    }
+    reservation.finish();
+
+    renewedLoan.dueDate = renewedLoan.dueDate.addDays(qBound(1, loanDays, 365));
+    ++renewedLoan.renewCount;
+    QSqlQuery update(*database);
+    update.prepare("UPDATE loans SET due_date=?,renew_count=? WHERE id=? AND returned=0");
+    update.addBindValue(renewedLoan.dueDate);
+    update.addBindValue(renewedLoan.renewCount);
+    update.addBindValue(loanId);
+    if (!update.exec()) {
+        setError(update.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (update.numRowsAffected() != 1) {
+        return Library::OperationResult::failure(
+            QStringLiteral("借阅记录已发生变化，请刷新后重试。"));
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success(
+        QStringLiteral("续借成功，新的应还日期 %1（已续借 %2 次）。")
+            .arg(renewedLoan.dueDate.toString(QStringLiteral("yyyy-MM-dd")))
+            .arg(renewedLoan.renewCount));
+}
+
+Library::OperationResult LibraryDatabase::reserveBook(
+    int readerId, int bookId, const QDate &createdDate, Reservation &createdReservation)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法办理预约。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    QSqlQuery reader(*database);
+    reader.prepare("SELECT u.enabled,u.blacklisted FROM readers r "
+                   "LEFT JOIN users u ON u.id=r.id WHERE r.id=? FOR UPDATE");
+    reader.addBindValue(readerId);
+    if (!reader.exec()) {
+        setError(reader.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!reader.next()) {
+        return Library::OperationResult::failure(QStringLiteral("读者不存在。"));
+    }
+    if ((!reader.value(0).isNull() && !reader.value(0).toBool())
+        || reader.value(1).toBool()) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该读者账号已停用或被列入黑名单，不能预约。"));
+    }
+    reader.finish();
+
+    QSqlQuery book(*database);
+    book.prepare("SELECT available,archived FROM books WHERE id=? FOR UPDATE");
+    book.addBindValue(bookId);
+    if (!book.exec()) {
+        setError(book.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!book.next()) {
+        return Library::OperationResult::failure(QStringLiteral("图书不存在。"));
+    }
+    const int available = book.value(0).toInt();
+    const bool archived = book.value(1).toBool();
+    book.finish();
+    if (archived) {
+        return Library::OperationResult::failure(QStringLiteral("该图书已下架，不能预约。"));
+    }
+    if (available > 0) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该书当前有可借库存，直接借阅即可，无需预约。"));
+    }
+
+    QSqlQuery activeLoan(*database);
+    activeLoan.prepare("SELECT 1 FROM loans WHERE reader_id=? AND book_id=? "
+                       "AND returned=0 LIMIT 1 FOR UPDATE");
+    activeLoan.addBindValue(readerId);
+    activeLoan.addBindValue(bookId);
+    if (!activeLoan.exec()) {
+        setError(activeLoan.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (activeLoan.next()) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该读者正在借阅此书，不能预约。"));
+    }
+    activeLoan.finish();
+
+    QSqlQuery existing(*database);
+    existing.prepare("SELECT 1 FROM reservations WHERE reader_id=? AND book_id=? "
+                     "AND state IN (0,1) LIMIT 1 FOR UPDATE");
+    existing.addBindValue(readerId);
+    existing.addBindValue(bookId);
+    if (!existing.exec()) {
+        setError(existing.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (existing.next()) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该读者已经预约过这本书了。"));
+    }
+    existing.finish();
+
+    QSqlQuery nextId(*database);
+    if (!nextId.exec("SELECT COALESCE(MAX(id),0)+1 FROM reservations") || !nextId.next()) {
+        setError(nextId.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    const int reservationId = nextId.value(0).toInt();
+    nextId.finish();
+    QSqlQuery insert(*database);
+    insert.prepare("INSERT INTO reservations(id,reader_id,book_id,created_date,state,ready_date) "
+                   "VALUES(?,?,?,?,0,NULL)");
+    insert.addBindValue(reservationId);
+    insert.addBindValue(readerId);
+    insert.addBindValue(bookId);
+    insert.addBindValue(createdDate);
+    if (!insert.exec()) {
+        setError(insert.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    createdReservation = {reservationId, readerId, bookId, createdDate,
+                          ReservationState::Waiting, {}};
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::cancelReservation(
+    int reservationId, const QDate &today, int &promotedReservations)
+{
+    promotedReservations = 0;
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法取消预约。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    QSqlQuery target(*database);
+    target.prepare("SELECT book_id,state FROM reservations WHERE id=? FOR UPDATE");
+    target.addBindValue(reservationId);
+    if (!target.exec()) {
+        setError(target.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!target.next()) {
+        return Library::OperationResult::failure(QStringLiteral("预约记录不存在。"));
+    }
+    const int bookId = target.value(0).toInt();
+    const int state = target.value(1).toInt();
+    target.finish();
+    if (state != static_cast<int>(ReservationState::Waiting)
+        && state != static_cast<int>(ReservationState::Ready)) {
+        return Library::OperationResult::failure(
+            QStringLiteral("该预约已经结束，不能取消。"));
+    }
+
+    QSqlQuery updateReservation(*database);
+    updateReservation.prepare("UPDATE reservations SET state=3,ready_date=NULL "
+                              "WHERE id=? AND state IN (0,1)");
+    updateReservation.addBindValue(reservationId);
+    if (!updateReservation.exec()) {
+        setError(updateReservation.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (updateReservation.numRowsAffected() != 1) {
+        return Library::OperationResult::failure(
+            QStringLiteral("预约状态已发生变化，请刷新后重试。"));
+    }
+
+    if (state == static_cast<int>(ReservationState::Ready)) {
+        QSqlQuery availability(*database);
+        availability.prepare("SELECT available FROM books WHERE id=? FOR UPDATE");
+        availability.addBindValue(bookId);
+        if (!availability.exec() || !availability.next()) {
+            setError(availability.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        const int availableCopies = availability.value(0).toInt();
+        availability.finish();
+        QSqlQuery readyCount(*database);
+        readyCount.prepare("SELECT COUNT(*) FROM reservations WHERE book_id=? AND state=1");
+        readyCount.addBindValue(bookId);
+        if (!readyCount.exec() || !readyCount.next()) {
+            setError(readyCount.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        const int waitingSlots = qMax(0, availableCopies - readyCount.value(0).toInt());
+        readyCount.finish();
+        QSqlQuery waiting(*database);
+        waiting.prepare("SELECT id FROM reservations WHERE book_id=? AND state=0 "
+                        "ORDER BY created_date,id LIMIT ?");
+        waiting.addBindValue(bookId);
+        waiting.addBindValue(waitingSlots);
+        if (!waiting.exec()) {
+            setError(waiting.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        QList<int> waitingIds;
+        while (waiting.next()) {
+            waitingIds.append(waiting.value(0).toInt());
+        }
+        waiting.finish();
+        QSqlQuery promote(*database);
+        promote.prepare("UPDATE reservations SET state=1,ready_date=? "
+                        "WHERE id=? AND state=0");
+        for (const int id : waitingIds) {
+            promote.addBindValue(today);
+            promote.addBindValue(id);
+            if (!promote.exec()) {
+                setError(promote.lastError().text());
+                return Library::OperationResult::failure(errorMessage);
+            }
+            if (promote.numRowsAffected() == 1) {
+                ++promotedReservations;
+            }
+            promote.finish();
+        }
+    }
+
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success(
+        promotedReservations > 0
+            ? QStringLiteral("已取消预约，并按顺序通知了下一位预约读者。")
+            : QStringLiteral("已取消预约。"));
 }
 
 bool LibraryDatabase::saveBusinessData(const QList<Book> &books,
@@ -882,6 +1473,710 @@ bool LibraryDatabase::saveUserAccounts(const QList<Reader> &readers,
     return true;
 }
 
+Library::OperationResult LibraryDatabase::saveReaderAccount(
+    const Reader &reader, bool isNew, const Reader *expected)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(
+            QStringLiteral("数据库未就绪，无法保存读者账号。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!isNew) {
+        if (!expected) {
+            return Library::OperationResult::failure(
+                QStringLiteral("更新读者账号时必须提供原始记录用于冲突校验。"));
+        }
+        QSqlQuery current(*database);
+        current.prepare("SELECT r.name,r.type,r.phone,u.username,u.password_salt,"
+                        "u.password_hash,u.enabled,u.blacklisted,u.last_login "
+                        "FROM readers r JOIN users u ON u.id=r.id "
+                        "WHERE r.id=? FOR UPDATE");
+        current.addBindValue(reader.id);
+        if (!current.exec()) {
+            setError(current.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (!current.next()) {
+            return Library::OperationResult::failure(
+                QStringLiteral("读者记录已被删除或账号未初始化，请刷新后重试。"));
+        }
+        const auto storedLogin = current.value(8).toDateTime();
+        const bool sameLogin = storedLogin.isValid() == expected->lastLogin.isValid()
+                               && (!storedLogin.isValid()
+                                   || storedLogin.toSecsSinceEpoch()
+                                          == expected->lastLogin.toSecsSinceEpoch());
+        const bool unchanged =
+            current.value(0).toString() == expected->name
+            && current.value(1).toString() == expected->type
+            && current.value(2).toString() == expected->phone
+            && current.value(3).toString() == expected->username
+            && current.value(4).toByteArray() == expected->passwordSalt
+            && current.value(5).toByteArray() == expected->passwordHash
+            && current.value(6).toBool() == expected->enabled
+            && current.value(7).toBool() == expected->blacklisted && sameLogin;
+        if (!unchanged) {
+            return Library::OperationResult::failure(
+                QStringLiteral("读者记录已被其他客户端修改，请刷新后重试。"));
+        }
+    }
+    QSqlQuery identity(*database);
+    identity.prepare(isNew
+        ? "SELECT 1 FROM readers WHERE id=? UNION ALL SELECT 1 FROM workers WHERE user_id=? "
+          "UNION ALL SELECT 1 FROM users WHERE id=?"
+        : "SELECT 1 FROM readers WHERE id=?");
+    identity.addBindValue(reader.id);
+    if (isNew) {
+        identity.addBindValue(reader.id);
+        identity.addBindValue(reader.id);
+    }
+    if (!identity.exec()) {
+        setError(identity.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (isNew && identity.next()) {
+        return Library::OperationResult::failure(QStringLiteral("用户编号已被占用。"));
+    }
+    if (!isNew && !identity.next()) {
+        return Library::OperationResult::failure(QStringLiteral("读者不存在，请刷新后重试。"));
+    }
+    identity.finish();
+    QSqlQuery profile(*database);
+    profile.prepare(isNew
+        ? "INSERT INTO readers(id,name,type,phone) VALUES(?,?,?,?)"
+        : "UPDATE readers SET name=?,type=?,phone=? WHERE id=?");
+    if (isNew) {
+        profile.addBindValue(reader.id);
+    }
+    profile.addBindValue(reader.name);
+    profile.addBindValue(reader.type);
+    profile.addBindValue(reader.phone);
+    if (!isNew) {
+        profile.addBindValue(reader.id);
+    }
+    if (!profile.exec()) {
+        setError(profile.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!saveUserAccountsData({reader}, {})) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::saveWorkerAccount(
+    const Library::Worker &worker, bool isNew, const Library::Worker *expected)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(
+            QStringLiteral("数据库未就绪，无法保存馆员账号。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!isNew) {
+        if (!expected) {
+            return Library::OperationResult::failure(
+                QStringLiteral("更新馆员账号时必须提供原始记录用于冲突校验。"));
+        }
+        QSqlQuery current(*database);
+        current.prepare("SELECT w.employee_no,u.username,u.password_salt,u.password_hash,"
+                        "u.enabled,u.last_login,ur.role_code,p.name,p.phone "
+                        "FROM workers w JOIN users u ON u.id=w.user_id "
+                        "JOIN users_profile p ON p.id=u.id "
+                        "LEFT JOIN user_roles ur ON ur.user_id=u.id "
+                        "WHERE w.user_id=? FOR UPDATE");
+        current.addBindValue(worker.id);
+        if (!current.exec()) {
+            setError(current.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (!current.next()) {
+            return Library::OperationResult::failure(
+                QStringLiteral("馆员记录已被删除，请刷新后重试。"));
+        }
+        const auto storedRole = current.value(6).toString();
+        const auto expectedRole =
+            expected->role == Library::WorkerRole::Administrator
+                ? QStringLiteral("administrator")
+                : expected->role == Library::WorkerRole::Statistician
+                      ? QStringLiteral("statistician")
+                      : QStringLiteral("librarian");
+        const auto storedLogin = current.value(5).toDateTime().date();
+        const bool unchanged =
+            current.value(0).toString() == expected->employeeNo
+            && current.value(1).toString() == expected->username
+            && current.value(2).toByteArray() == expected->passwordSalt
+            && current.value(3).toByteArray() == expected->passwordHash
+            && current.value(4).toBool() == expected->enabled
+            && storedLogin == expected->lastLoginDate
+            && storedRole == expectedRole
+            && current.value(7).toString() == expected->name
+            && current.value(8).toString() == expected->phone;
+        if (!unchanged) {
+            return Library::OperationResult::failure(
+                QStringLiteral("馆员记录已被其他客户端修改，请刷新后重试。"));
+        }
+    }
+    QSqlQuery identity(*database);
+    identity.prepare(isNew
+        ? "SELECT 1 FROM readers WHERE id=? UNION ALL SELECT 1 FROM workers WHERE user_id=? "
+          "UNION ALL SELECT 1 FROM users WHERE id=?"
+        : "SELECT 1 FROM workers WHERE user_id=?");
+    identity.addBindValue(worker.id);
+    if (isNew) {
+        identity.addBindValue(worker.id);
+        identity.addBindValue(worker.id);
+    }
+    if (!identity.exec()) {
+        setError(identity.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (isNew && identity.next()) {
+        return Library::OperationResult::failure(QStringLiteral("用户编号已被占用。"));
+    }
+    if (!isNew && !identity.next()) {
+        return Library::OperationResult::failure(QStringLiteral("馆员不存在，请刷新后重试。"));
+    }
+    identity.finish();
+    if (!saveUserAccountsData({}, {worker})) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::recordReaderLogin(
+    int readerId, const QDateTime &dateTime)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(
+            QStringLiteral("数据库未就绪，无法记录读者登录时间。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    QSqlQuery update(*database);
+    update.prepare("UPDATE users SET last_login=? WHERE id=? AND EXISTS "
+                   "(SELECT 1 FROM readers WHERE readers.id=users.id)");
+    update.addBindValue(dateTime);
+    update.addBindValue(readerId);
+    if (!update.exec()) {
+        setError(update.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (update.numRowsAffected() == 0) {
+        QSqlQuery exists(*database);
+        exists.prepare("SELECT 1 FROM users WHERE id=? AND EXISTS "
+                       "(SELECT 1 FROM readers WHERE readers.id=users.id)");
+        exists.addBindValue(readerId);
+        if (!exists.exec() || !exists.next()) {
+            return Library::OperationResult::failure(
+                exists.lastError().text().isEmpty()
+                    ? QStringLiteral("读者账号不存在，无法记录登录时间。")
+                    : exists.lastError().text());
+        }
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::recordWorkerLogin(int workerId, const QDate &date)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(
+            QStringLiteral("数据库未就绪，无法记录馆员登录时间。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    QSqlQuery update(*database);
+    update.prepare("UPDATE users SET last_login=? WHERE id=? AND EXISTS "
+                   "(SELECT 1 FROM workers WHERE workers.user_id=users.id)");
+    update.addBindValue(QDateTime(date, QTime(12, 0)));
+    update.addBindValue(workerId);
+    if (!update.exec()) {
+        setError(update.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (update.numRowsAffected() == 0) {
+        QSqlQuery exists(*database);
+        exists.prepare("SELECT 1 FROM users WHERE id=? AND EXISTS "
+                       "(SELECT 1 FROM workers WHERE workers.user_id=users.id)");
+        exists.addBindValue(workerId);
+        if (!exists.exec() || !exists.next()) {
+            return Library::OperationResult::failure(
+                exists.lastError().text().isEmpty()
+                    ? QStringLiteral("馆员账号不存在，无法记录登录时间。")
+                    : exists.lastError().text());
+        }
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::saveBookRecord(
+    const Book &book, bool isNew, const Book *expected)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法保存图书。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+
+    int available = book.total;
+    if (!isNew) {
+        if (!expected) {
+            return Library::OperationResult::failure(
+                QStringLiteral("更新图书时必须提供原始记录用于冲突校验。"));
+        }
+        QSqlQuery current(*database);
+        current.prepare("SELECT title,author,category,total,available,publisher,isbn,"
+                        "published_at,page_count,description,cover_path,location,tags,archived "
+                        "FROM books WHERE id=? FOR UPDATE");
+        current.addBindValue(book.id);
+        if (!current.exec()) {
+            setError(current.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (!current.next()) {
+            return Library::OperationResult::failure(
+                QStringLiteral("图书已被其他客户端删除，请刷新后重试。"));
+        }
+        const bool unchanged =
+            current.value(0).toString() == expected->title
+            && current.value(1).toString() == expected->author
+            && current.value(2).toString() == expected->category
+            && current.value(3).toInt() == expected->total
+            && current.value(4).toInt() == expected->available
+            && current.value(5).toString() == expected->publisher
+            && current.value(6).toString() == expected->isbn
+            && current.value(7).toDate() == expected->publishedAt
+            && current.value(8).toInt() == expected->pageCount
+            && current.value(9).toString() == expected->description
+            && current.value(10).toString() == expected->coverPath
+            && current.value(11).toString() == expected->location
+            && current.value(12).toString() == expected->tags.join(QChar(0x1f))
+            && current.value(13).toBool() == expected->archived;
+        if (!unchanged) {
+            return Library::OperationResult::failure(
+                QStringLiteral("图书记录已被其他客户端修改，请刷新后重试。"));
+        }
+        const int borrowed = current.value(3).toInt() - current.value(4).toInt();
+        if (book.total < borrowed) {
+            return Library::OperationResult::failure(
+                QStringLiteral("总量不能小于数据库中已借出的 %1 册。").arg(borrowed));
+        }
+        available = book.total - borrowed;
+    }
+
+    QSqlQuery query(*database);
+    query.prepare(isNew
+        ? "INSERT INTO books(id,title,author,category,total,available,publisher,isbn,"
+          "published_at,page_count,description,cover_path,location,tags,archived) "
+          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        : "UPDATE books SET title=?,author=?,category=?,total=?,available=?,publisher=?,"
+          "isbn=?,published_at=?,page_count=?,description=?,cover_path=?,location=?,"
+          "tags=? WHERE id=?");
+    if (isNew) {
+        query.addBindValue(book.id);
+    }
+    query.addBindValue(book.title);
+    query.addBindValue(book.author);
+    query.addBindValue(book.category);
+    query.addBindValue(book.total);
+    query.addBindValue(available);
+    query.addBindValue(book.publisher);
+    query.addBindValue(book.isbn);
+    query.addBindValue(book.publishedAt.isValid() ? QVariant(book.publishedAt) : QVariant());
+    query.addBindValue(book.pageCount);
+    query.addBindValue(book.description);
+    query.addBindValue(book.coverPath);
+    query.addBindValue(book.location);
+    query.addBindValue(book.tags.join(QChar(0x1f)));
+    if (!isNew) {
+        query.addBindValue(book.id);
+    } else {
+        query.addBindValue(book.archived);
+    }
+    if (!query.exec()) {
+        setError(query.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::removeBookRecord(const Book &expected)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法删除图书。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    QSqlQuery query(*database);
+    query.prepare("DELETE FROM books WHERE id=? "
+                  "AND NOT EXISTS (SELECT 1 FROM loans WHERE loans.book_id=books.id) "
+                  "AND NOT EXISTS (SELECT 1 FROM reservations "
+                  "WHERE reservations.book_id=books.id)");
+    query.addBindValue(expected.id);
+    if (!query.exec()) {
+        setError(query.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (query.numRowsAffected() != 1) {
+        QSqlQuery current(*database);
+        current.prepare("SELECT title,author,category,total,available,publisher,isbn,"
+                        "published_at,page_count,description,cover_path,location,tags,archived "
+                        "FROM books WHERE id=? FOR UPDATE");
+        current.addBindValue(expected.id);
+        if (!current.exec()) {
+            setError(current.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (!current.next()) {
+            return Library::OperationResult::failure(QStringLiteral("图书不存在，无法删除。"));
+        }
+        const bool sameRecord =
+            current.value(0).toString() == expected.title
+            && current.value(1).toString() == expected.author
+            && current.value(2).toString() == expected.category
+            && current.value(3).toInt() == expected.total
+            && current.value(4).toInt() == expected.available
+            && current.value(5).toString() == expected.publisher
+            && current.value(6).toString() == expected.isbn
+            && current.value(7).toDate() == expected.publishedAt
+            && current.value(8).toInt() == expected.pageCount
+            && current.value(9).toString() == expected.description
+            && current.value(10).toString() == expected.coverPath
+            && current.value(11).toString() == expected.location
+            && current.value(12).toString() == expected.tags.join(QChar(0x1f))
+            && current.value(13).toBool() == expected.archived;
+        if (!sameRecord) {
+            return Library::OperationResult::failure(
+                QStringLiteral("图书记录已被其他客户端修改，请刷新后再删除。"));
+        }
+        return Library::OperationResult::failure(
+            QStringLiteral("该图书存在借阅或预约历史，不能物理删除；请改为下架。"));
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::setBookArchived(int bookId, bool archived)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法更新图书状态。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    QSqlQuery query(*database);
+    query.prepare("SELECT title FROM books WHERE id=? FOR UPDATE");
+    query.addBindValue(bookId);
+    if (!query.exec()) {
+        setError(query.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!query.next()) {
+        return Library::OperationResult::failure(QStringLiteral("图书不存在。"));
+    }
+    const QString title = query.value(0).toString();
+    query.finish();
+    if (archived) {
+        QSqlQuery activeLoans(*database);
+        activeLoans.prepare("SELECT COUNT(*) FROM loans WHERE book_id=? AND returned=0");
+        activeLoans.addBindValue(bookId);
+        if (!activeLoans.exec() || !activeLoans.next()) {
+            setError(activeLoans.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (activeLoans.value(0).toInt() > 0) {
+            return Library::OperationResult::failure(
+                QStringLiteral("图书《%1》仍有未归还借阅，归还后才能下架。").arg(title));
+        }
+    }
+    QSqlQuery update(*database);
+    update.prepare("UPDATE books SET archived=? WHERE id=?");
+    update.addBindValue(archived);
+    update.addBindValue(bookId);
+    if (!update.exec()) {
+        setError(update.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::saveKindRecord(
+    const Library::Kind &kind, const QString &oldName,
+    const Library::Kind *expected)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法保存分类。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    const bool isNew = oldName.isEmpty();
+    if (!isNew) {
+        if (!expected) {
+            return Library::OperationResult::failure(
+                QStringLiteral("更新分类时必须提供原始记录用于冲突校验。"));
+        }
+        QSqlQuery current(*database);
+        current.prepare("SELECT code,name,description,enabled FROM kinds "
+                        "WHERE id=? FOR UPDATE");
+        current.addBindValue(kind.id);
+        if (!current.exec()) {
+            setError(current.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (!current.next()) {
+            return Library::OperationResult::failure(
+                QStringLiteral("分类已被其他客户端删除，请刷新后重试。"));
+        }
+        const bool unchanged =
+            current.value(0).toString() == expected->code
+            && current.value(1).toString() == expected->name
+            && current.value(2).toString() == expected->description
+            && current.value(3).toBool() == expected->enabled
+            && expected->name == oldName;
+        if (!unchanged) {
+            return Library::OperationResult::failure(
+                QStringLiteral("分类记录已被其他客户端修改，请刷新后重试。"));
+        }
+    }
+    QSqlQuery query(*database);
+    query.prepare(isNew
+        ? "INSERT INTO kinds(id,code,name,description,enabled) VALUES(?,?,?,?,?)"
+        : "UPDATE kinds SET code=?,name=?,description=?,enabled=? WHERE id=?");
+    if (isNew) {
+        query.addBindValue(kind.id);
+    }
+    query.addBindValue(kind.code);
+    query.addBindValue(kind.name);
+    query.addBindValue(kind.description);
+    query.addBindValue(kind.enabled);
+    if (!isNew) {
+        query.addBindValue(kind.id);
+    }
+    if (!query.exec()) {
+        setError(query.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!isNew && query.numRowsAffected() == 0) {
+        QSqlQuery exists(*database);
+        exists.prepare("SELECT 1 FROM kinds WHERE id=?");
+        exists.addBindValue(kind.id);
+        if (!exists.exec()) {
+            setError(exists.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (!exists.next()) {
+            return Library::OperationResult::failure(
+                QStringLiteral("分类已被其他客户端删除，请刷新后重试。"));
+        }
+    }
+    if (!oldName.isEmpty() && oldName.compare(kind.name, Qt::CaseInsensitive) != 0) {
+        QSqlQuery renameBooks(*database);
+        renameBooks.prepare("UPDATE books SET category=? WHERE category=?");
+        renameBooks.addBindValue(kind.name);
+        renameBooks.addBindValue(oldName);
+        if (!renameBooks.exec()) {
+            setError(renameBooks.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::setKindEnabled(int kindId, bool enabled)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法更新分类。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    QSqlQuery query(*database);
+    query.prepare("UPDATE kinds SET enabled=? WHERE id=?");
+    query.addBindValue(enabled);
+    query.addBindValue(kindId);
+    if (!query.exec()) {
+        setError(query.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (query.numRowsAffected() == 0) {
+        QSqlQuery exists(*database);
+        exists.prepare("SELECT 1 FROM kinds WHERE id=?");
+        exists.addBindValue(kindId);
+        if (!exists.exec() || !exists.next()) {
+            return Library::OperationResult::failure(QStringLiteral("分类不存在。"));
+        }
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
+Library::OperationResult LibraryDatabase::removeKindRecord(const Library::Kind &expected)
+{
+    if (!ready || !database) {
+        return Library::OperationResult::failure(QStringLiteral("数据库未就绪，无法删除分类。"));
+    }
+    TransactionGuard transaction(*database);
+    if (!transaction.started()) {
+        setError(database->lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (!lockCoreRevision()) {
+        return Library::OperationResult::failure(errorMessage);
+    }
+    QSqlQuery query(*database);
+    query.prepare("DELETE FROM kinds WHERE id=? AND NOT EXISTS "
+                  "(SELECT 1 FROM books WHERE books.category=kinds.name)");
+    query.addBindValue(expected.id);
+    if (!query.exec()) {
+        setError(query.lastError().text());
+        return Library::OperationResult::failure(errorMessage);
+    }
+    if (query.numRowsAffected() != 1) {
+        QSqlQuery current(*database);
+        current.prepare("SELECT code,name,description,enabled FROM kinds "
+                        "WHERE id=? FOR UPDATE");
+        current.addBindValue(expected.id);
+        if (!current.exec()) {
+            setError(current.lastError().text());
+            return Library::OperationResult::failure(errorMessage);
+        }
+        if (!current.next()) {
+            return Library::OperationResult::failure(QStringLiteral("分类不存在。"));
+        }
+        const bool sameRecord = current.value(0).toString() == expected.code
+                                && current.value(1).toString() == expected.name
+                                && current.value(2).toString() == expected.description
+                                && current.value(3).toBool() == expected.enabled;
+        if (!sameRecord) {
+            return Library::OperationResult::failure(
+                QStringLiteral("分类记录已被其他客户端修改，请刷新后再删除。"));
+        }
+        return Library::OperationResult::failure(
+            QStringLiteral("该分类仍被图书使用，不能删除。"));
+    }
+    if (!incrementRevision(QStringLiteral("core")) || !transaction.commit()) {
+        if (errorMessage.isEmpty()) {
+            setError(database->lastError().text());
+        }
+        return Library::OperationResult::failure(errorMessage);
+    }
+    ++coreRevisionValue;
+    return Library::OperationResult::success();
+}
+
 bool LibraryDatabase::saveUserAccountsData(const QList<Reader> &readers,
                                            const QList<Library::Worker> &workers)
 {
@@ -970,7 +2265,7 @@ bool LibraryDatabase::saveUserAccountsData(const QList<Reader> &readers,
                                            ? "statistician"
                                            : "librarian";
         const QDateTime lastLogin = worker.lastLoginDate.isValid()
-                                        ? QDateTime(worker.lastLoginDate, QTime(0, 0))
+                                        ? QDateTime(worker.lastLoginDate, QTime(12, 0))
                                         : QDateTime();
         if (!saveUser(worker.id, worker.username, worker.passwordSalt, worker.passwordHash,
                       worker.enabled, false, lastLogin, worker.name, worker.phone, roleCode)) {

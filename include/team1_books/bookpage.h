@@ -43,7 +43,7 @@ public slots:
     void focusBook(int bookId);
 
 signals:
-    void booksChanged();              //图书数据被修改，队长需要在槽中调用 saveData()
+    void booksChanged();              //图书事务提交后刷新目录与统计页面
     void statusMessage(const QString &message);
 
 private slots:

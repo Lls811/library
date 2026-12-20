@@ -68,6 +68,7 @@ set(PROJECT_SOURCES
         src/team1_books/kindpage.cpp
         src/team1_books/bookspage.cpp
         src/team1_books/bookdetailpage.cpp
+                 src/librarydatabase.cpp
         src/team2_circulation/borrowservice.cpp
         src/team2_circulation/borrowpage.cpp
         src/team3_users/workerservice.cpp
@@ -151,12 +152,16 @@ if(BUILD_TESTING)
         src/team3_users/accountsecurity.cpp
         src/team3_users/userservice.cpp
         src/team3_users/workerservice.cpp
+        src/librarydatabase.cpp
     )
     target_include_directories(team3_users_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
-    target_link_libraries(team3_users_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(team3_users_test PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Sql
+    )
     add_test(NAME team3_users_test COMMAND team3_users_test)
 
     add_executable(page_widgets_test
@@ -170,6 +175,7 @@ if(BUILD_TESTING)
         src/team3_users/userservice.cpp
         src/team3_users/workerservice.cpp
         src/team3_users/accountsecurity.cpp
+        src/librarydatabase.cpp
     )
     target_include_directories(page_widgets_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
@@ -178,6 +184,7 @@ if(BUILD_TESTING)
     target_link_libraries(page_widgets_test PRIVATE
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets
+        Qt${QT_VERSION_MAJOR}::Sql
     )
     add_test(NAME page_widgets_test COMMAND page_widgets_test)
     set_tests_properties(page_widgets_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -202,6 +209,7 @@ if(BUILD_TESTING)
         tests/team1_books/book_pages_test.cpp
         src/team1_books/bookservice.cpp
         src/team1_books/kindservice.cpp
+        src/librarydatabase.cpp
         src/team1_books/bookpage.cpp
         src/team1_books/kindpage.cpp
         src/team1_books/bookspage.cpp
@@ -214,6 +222,7 @@ if(BUILD_TESTING)
     target_link_libraries(team1_books_test PRIVATE
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets
+        Qt${QT_VERSION_MAJOR}::Sql
     )
     add_test(NAME team1_books_test COMMAND team1_books_test)
     set_tests_properties(team1_books_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -222,23 +231,31 @@ if(BUILD_TESTING)
         tests/team1_books/book_service_test.cpp
         src/team1_books/bookservice.cpp
         src/team1_books/kindservice.cpp
+        src/librarydatabase.cpp
     )
     target_include_directories(team1_book_service_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
-    target_link_libraries(team1_book_service_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(team1_book_service_test PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Sql
+    )
     add_test(NAME team1_book_service_test COMMAND team1_book_service_test)
 
     add_executable(team2_circulation_test
         tests/team2_circulation/borrow_service_test.cpp
         src/team2_circulation/borrowservice.cpp
+        src/librarydatabase.cpp
     )
     target_include_directories(team2_circulation_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
-    target_link_libraries(team2_circulation_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(team2_circulation_test PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Sql
+    )
     add_test(NAME team2_circulation_test COMMAND team2_circulation_test)
     set_tests_properties(team2_circulation_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
@@ -248,6 +265,7 @@ if(BUILD_TESTING)
         tests/team2_circulation/borrow_page_test.cpp
         src/team2_circulation/borrowservice.cpp
         src/team2_circulation/borrowpage.cpp
+        src/librarydatabase.cpp
     )
     target_include_directories(team2_borrow_page_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
@@ -256,6 +274,7 @@ if(BUILD_TESTING)
     target_link_libraries(team2_borrow_page_test PRIVATE
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets
+        Qt${QT_VERSION_MAJOR}::Sql
     )
     add_test(NAME team2_borrow_page_test COMMAND team2_borrow_page_test)
     set_tests_properties(team2_borrow_page_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

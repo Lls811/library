@@ -1,5 +1,10 @@
 # 队员 2 模块接入说明（给队长）
 
+> 本文早期接入步骤仅供历史参考。当前借阅、归还、续借和预约已由
+> `BorrowService` 调用 `LibraryDatabase` 的单条事务接口；不要再按下文旧示例
+> 接入 `MainWindow::saveData()` 或全量 `LibraryDatabase::save()`。
+> 当前实现和验证说明见 [`team2_circulation.md`](./team2_circulation.md)。
+
 本分支（`feature/circulation`）在 `main` 的基础上完成队员 2 的借阅业务模块。
 下面按"新增 / 改动"列出全部接入点，队长可以直接按顺序核对合并。
 
@@ -292,6 +297,6 @@ ctest --test-dir build -R team2 --output-on-failure
 
 1. 预约 `Ready` 不自动过期、不锁定具体副本；
 2. 罚金只实时计算，未落库；
-3. 业务数据和用户账号由 `saveAll()` 在同一事务提交；团队 4 设置、公告、日志各自使用独立事务/语句；
+3. 日常借还、预约、图书/分类修改和读者/馆员账号维护均使用目标记录事务；核心数据版本行目前串行化应用内写入；
 4. 借阅记录仍以「读者 + 图书 + 借书日期」定位，同一天重复借同一本书会合并；
 5. 截图待补（`docs/screenshots/team2_borrow_page.png`、`team2_reservation_queue.png`）。

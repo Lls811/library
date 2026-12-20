@@ -6,16 +6,17 @@
 // 不负责借还书，不直接修改 MainWindow。
 //
 // 设计说明：
-//   1. BookService / KindService 直接操作 MainWindow 持有的 QList<Book>、QList<Kind>，
-//      与 team3_users 的 UserService / WorkerService 保持同一种数据流：
-//      页面 -> Service 校验并修改内存列表 -> 队长调用 LibraryDatabase::save() 持久化。
-//   2. 服务层不写 SQL，所有数据库语句统一由 database 层维护。
+//   1. 服务先校验业务数据，再委托 LibraryDatabase 以单条事务持久化，
+//      数据库提交成功后才更新 MainWindow 持有的内存列表。
+//   2. 页面和服务层不写 SQL，所有数据库语句统一由 database 层维护。
 //   3. 库存规则：available = total - 已借出册数，任何编辑都不能把总量改到小于已借出册数。
 //   4. 下架规则：只要还有未归还的副本就不允许下架或删除，避免借阅记录指向不可见图书。
 
 #include "../common/library_api.h"
 
 #include <QStringList>
+
+class LibraryDatabase;
 
 namespace Library::Team1 {
 
@@ -68,6 +69,7 @@ public:
 
     // 现有图书中出现过的分类（包含 kinds 表中没有登记的历史分类），用于筛选下拉框。
     QStringList categoryOptions() const;
+    void setDatabase(LibraryDatabase *database) { this->database = database; }
 
 private:
     // 新增/编辑前的统一校验：书名、总量、分类。
@@ -75,6 +77,7 @@ private:
 
     QList<Book> &books;
     QList<Kind> &kinds;
+    LibraryDatabase *database = nullptr;
 };
 
 // 分类服务：新增、编辑、停用、启用、删除，以及分类下的图书数量统计。
@@ -97,10 +100,12 @@ public:
     int bookCount(const QString &kindName) const;
 
     int nextKindId() const;
+    void setDatabase(LibraryDatabase *database) { this->database = database; }
 
 private:
     QList<Kind> &kinds;
     QList<Book> &books;
+    LibraryDatabase *database = nullptr;
 };
 
 } // namespace Library::Team1

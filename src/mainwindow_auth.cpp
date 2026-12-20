@@ -37,7 +37,12 @@ void MainWindow::login()
         session.client = Library::ClientType::User;
         session.role = Library::WorkerRole::Reader;
         authenticated = true;
-        userService.recordReaderLogin(reader.id, QDateTime::currentDateTime());
+        const auto loginRecorded =
+            userService.recordReaderLogin(reader.id, QDateTime::currentDateTime());
+        if (!loginRecorded.ok) {
+            error("无法记录读者登录：" + loginRecorded.message);
+            return;
+        }
         break;
     }
 
@@ -58,7 +63,12 @@ void MainWindow::login()
             session.client = Library::ClientType::Manager;
             session.role = worker.role;
             authenticated = true;
-            workerService.recordWorkerLogin(worker.id, QDate::currentDate());
+            const auto loginRecorded =
+                workerService.recordWorkerLogin(worker.id, QDate::currentDate());
+            if (!loginRecorded.ok) {
+                error("无法记录馆员登录：" + loginRecorded.message);
+                return;
+            }
             break;
         }
     }
@@ -67,6 +77,7 @@ void MainWindow::login()
         error("用户名或密码错误，或账号未在数据库中启用。");
         return;
     }
+    observedRevisions.core = database.coreRevision();
 
     appContext.setSession(session);
     audit(QStringLiteral("登录"), session.username);
@@ -104,7 +115,6 @@ void MainWindow::login()
     workerManagementPage->setCurrentUserId(session.userId);
     refreshLoans();
     refreshNotifications();
-    saveData();
     navigation->setCurrentRow(0);
     mainContent->setCurrentIndex(0);
     pages->setCurrentIndex(1);
@@ -160,7 +170,6 @@ void MainWindow::changeOwnPassword()
     if (!result.ok) {
         error(result.message);
     } else {
-        saveData();
         statusBar()->showMessage(QStringLiteral("密码修改成功。"), 5000);
     }
 }

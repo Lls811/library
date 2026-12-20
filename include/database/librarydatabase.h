@@ -40,6 +40,33 @@ public:
                  const QList<Loan> &loans, const QList<Reservation> &reservations,
                  const QList<Library::Kind> &kinds,
                  const QList<Library::Worker> &workers);
+    Library::OperationResult borrowBook(int readerId, int bookId, const QDate &borrowDate,
+                                        int loanDays, Loan &createdLoan);
+    Library::OperationResult returnBook(int readerId, int bookId, const QDate &returnDate,
+                                        Loan &returnedLoan, int &promotedReservations);
+    Library::OperationResult renewBook(int readerId, int bookId, const QDate &today,
+                                       int loanDays, int maxRenewals,
+                                       Loan &renewedLoan);
+    Library::OperationResult reserveBook(int readerId, int bookId, const QDate &createdDate,
+                                          Reservation &createdReservation);
+    Library::OperationResult cancelReservation(int reservationId, const QDate &today,
+                                                int &promotedReservations);
+    Library::OperationResult saveReaderAccount(const Reader &reader, bool isNew = false,
+                                               const Reader *expected = nullptr);
+    Library::OperationResult saveWorkerAccount(const Library::Worker &worker,
+                                               bool isNew = false,
+                                               const Library::Worker *expected = nullptr);
+    Library::OperationResult recordReaderLogin(int readerId, const QDateTime &dateTime);
+    Library::OperationResult recordWorkerLogin(int workerId, const QDate &date);
+    Library::OperationResult saveBookRecord(const Book &book, bool isNew,
+                                            const Book *expected = nullptr);
+    Library::OperationResult removeBookRecord(const Book &expected);
+    Library::OperationResult setBookArchived(int bookId, bool archived);
+    Library::OperationResult saveKindRecord(const Library::Kind &kind,
+                                            const QString &oldName = {},
+                                            const Library::Kind *expected = nullptr);
+    Library::OperationResult setKindEnabled(int kindId, bool enabled);
+    Library::OperationResult removeKindRecord(const Library::Kind &expected);
     bool loadUserAccounts(QList<Reader> &readers, QList<Library::Worker> &workers,
                           int &nextWorkerId);
     bool saveUserAccounts(const QList<Reader> &readers,
@@ -61,6 +88,7 @@ public:
 private:
     bool createSchema(); //声明创建数据库结构的函数
     bool checkCoreRevision();
+    bool lockCoreRevision();
     bool incrementRevision(const QString &domain);
     bool saveBusinessData(const QList<Book> &books, const QList<Reader> &readers,
                          const QList<Loan> &loans, const QList<Reservation> &reservations,

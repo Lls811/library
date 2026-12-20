@@ -1,5 +1,7 @@
 #include "include/team1_books/bookservice.h"
 
+#include "include/database/librarydatabase.h"
+
 #include <algorithm>
 
 namespace Library::Team1 {
@@ -96,6 +98,12 @@ OperationResult BookService::addBook(const Book &book)
     candidate.category = candidate.category.trimmed();
     candidate.available = candidate.total;
     candidate.archived = false;
+    if (database) {
+        const auto saved = database->saveBookRecord(candidate, true);
+        if (!saved.ok) {
+            return saved;
+        }
+    }
     books.append(candidate);
     return OperationResult::success(
         QStringLiteral("图书《%1》已新增，编号 %2。").arg(candidate.title).arg(candidate.id));
@@ -127,6 +135,12 @@ OperationResult BookService::updateBook(const Book &book)
     updated.total = book.total;
     updated.available = book.total - borrowed;
     updated.archived = existing.archived;
+    if (database) {
+        const auto saved = database->saveBookRecord(updated, false, &existing);
+        if (!saved.ok) {
+            return saved;
+        }
+    }
     books[index] = updated;
     return OperationResult::success(QStringLiteral("图书《%1》已保存。").arg(updated.title));
 }
@@ -148,6 +162,12 @@ OperationResult BookService::removeBook(int bookId)
     }
 
     const auto title = book.title;
+    if (database) {
+        const auto removed = database->removeBookRecord(book);
+        if (!removed.ok) {
+            return removed;
+        }
+    }
     books.removeAt(index);
     return OperationResult::success(QStringLiteral("图书《%1》已删除。").arg(title));
 }
@@ -173,6 +193,12 @@ OperationResult BookService::archiveBook(int bookId)
                 .arg(borrowed));
     }
 
+    if (database) {
+        const auto saved = database->setBookArchived(bookId, true);
+        if (!saved.ok) {
+            return saved;
+        }
+    }
     books[index].archived = true;
     return OperationResult::success(QStringLiteral("图书《%1》已下架。").arg(title));
 }
@@ -187,6 +213,12 @@ OperationResult BookService::restoreBook(int bookId)
         return OperationResult::success(QStringLiteral("图书当前处于在架状态。"));
     }
 
+    if (database) {
+        const auto saved = database->setBookArchived(bookId, false);
+        if (!saved.ok) {
+            return saved;
+        }
+    }
     books[index].archived = false;
     return OperationResult::success(
         QStringLiteral("图书《%1》已恢复上架。").arg(books.at(index).title));

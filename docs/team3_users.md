@@ -17,7 +17,7 @@ Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes, never as plaintext. Ne
 
 Reader profile rows continue to use the existing `readers` table. Account rows use the same ID; staff accounts use IDs starting at 10000. Both types share the `users` table and unique login namespace. Role assignments are stored in `user_roles`; the permission catalog is seeded in `permissions` and `role_permissions`.
 
-If MySQL/ODBC is unavailable, the demo accounts remain usable for the current process, but changes are not persisted; the application reports this in the status bar.
+Reader and staff profile/account changes are persisted one account at a time in a database transaction before the in-memory lists are changed. Login timestamps are also updated per account. The application requires its configured MySQL connection; it does not fall back to process-local demo accounts when MySQL is unavailable.
 
 ## Demo Accounts
 
@@ -41,4 +41,4 @@ The tests cover a PBKDF2 reference vector, password verification, duplicate user
 
 - Role permissions are currently enforced in the Qt interface; the service API is intended for use by this single-process application.
 - Reader and staff records are disabled rather than physically deleted to preserve account and borrowing history.
-- MySQL persistence requires a compatible MySQL ODBC driver and was not verified as part of this module implementation.
+- Role checks are enforced in the Qt application; the database connection must be kept on a trusted network and should not be exposed directly to untrusted clients.

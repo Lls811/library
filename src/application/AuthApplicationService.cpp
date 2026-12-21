@@ -51,6 +51,7 @@ OperationResult AuthApplicationService::authenticate(const QString &username,
         authenticatedSession.displayName = worker.name;
         authenticatedSession.client = ClientType::Manager;
         authenticatedSession.role = worker.role;
+        authenticatedSession.isSuperAdmin = worker.isSuperAdmin;
         const auto recorded = repository.recordLogin(
             worker.id, true, QDateTime(QDate::currentDate(), QTime(12, 0)));
         if (!recorded.ok) {
@@ -120,9 +121,7 @@ OperationResult AuthApplicationService::verifyPassword(const Session &session,
 
 bool AuthApplicationService::canManageBooks(const Session &session) const
 {
-    return session.authenticated
-           && (session.role == WorkerRole::Librarian
-               || session.role == WorkerRole::Administrator);
+    return session.authenticated && session.role == WorkerRole::Librarian;
 }
 
 bool AuthApplicationService::canManageReaders(const Session &session) const
@@ -135,9 +134,30 @@ bool AuthApplicationService::canManageWorkers(const Session &session) const
     return session.authenticated && session.role == WorkerRole::Administrator;
 }
 
+bool AuthApplicationService::canManageAdministrators(const Session &session) const
+{
+    return canManageWorkers(session) && session.isSuperAdmin;
+}
+
+bool AuthApplicationService::canManageWorker(const Session &session, const Worker &target) const
+{
+    if (!canManageWorkers(session)) return false;
+    if (target.role == WorkerRole::Administrator) return canManageAdministrators(session);
+    return true;
+}
+
+bool AuthApplicationService::canAssignWorkerRole(const Session &session, WorkerRole role) const
+{
+    if (!canManageWorkers(session)) return false;
+    if (role == WorkerRole::Administrator) return canManageAdministrators(session);
+    return role == WorkerRole::Librarian;
+}
+
 bool AuthApplicationService::canViewStatistics(const Session &session) const
 {
-    return session.authenticated && session.role != WorkerRole::Reader;
+    return session.authenticated
+           && (session.role == WorkerRole::Librarian
+               || session.role == WorkerRole::Administrator);
 }
 
 bool AuthApplicationService::canActForReader(const Session &session, int readerId) const

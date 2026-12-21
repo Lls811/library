@@ -9,13 +9,13 @@ using namespace Library::Application;
 
 namespace {
 
-Session statisticianSession()
+Session librarianSession()
 {
     Session session;
     session.authenticated = true;
     session.userId = 10001;
-    session.username = QStringLiteral("statistician");
-    session.role = WorkerRole::Statistician;
+    session.username = QStringLiteral("librarian");
+    session.role = WorkerRole::Librarian;
     return session;
 }
 
@@ -40,7 +40,7 @@ private slots:
         Worker disabled{}; disabled.id = 2; disabled.enabled = false; store.workers.append(disabled);
         AuthApplicationService auth(store);
         StatisticsApplicationService service(store, auth);
-        const auto response = service.summary(statisticianSession());
+        const auto response = service.summary(librarianSession());
         QVERIFY(response.ok);
         const auto &result = response.items.first();
         QCOMPARE(result.totalTitles, 2);
@@ -62,7 +62,7 @@ private slots:
         store.loans.append({3, 2, today, today.addDays(3), {}, false, 0});
         AuthApplicationService auth(store);
         StatisticsApplicationService service(store, auth);
-        const Session actor = statisticianSession();
+        const Session actor = librarianSession();
         const auto top = service.topBooks(actor, 2);
         QVERIFY(top.ok);
         QCOMPARE(top.size(), 2);

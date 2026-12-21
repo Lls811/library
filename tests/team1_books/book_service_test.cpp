@@ -9,14 +9,14 @@ using namespace Library::Application;
 
 namespace {
 
-Session adminSession()
+Session librarianSession()
 {
     Session session;
     session.authenticated = true;
     session.userId = 10000;
     session.username = QStringLiteral("admin");
     session.displayName = QStringLiteral("管理员");
-    session.role = WorkerRole::Administrator;
+    session.role = WorkerRole::Librarian;
     return session;
 }
 
@@ -32,7 +32,7 @@ private slots:
         AuthApplicationService auth(store);
         store.kinds.append({1, QStringLiteral("FIC"), QStringLiteral("文学"), {}, true});
         BookApplicationService service(store, store, auth);
-        const Session admin = adminSession();
+        const Session librarian = librarianSession();
         Book book;
         book.title = QStringLiteral("三体");
         book.author = QStringLiteral("刘慈欣");
@@ -42,12 +42,12 @@ private slots:
         book.isbn = QStringLiteral("978-7-5366");
         book.description = QStringLiteral("科幻小说");
         book.tags = {QStringLiteral("科幻"), QStringLiteral("经典")};
-        QVERIFY(service.addBook(admin, book).ok);
+        QVERIFY(service.addBook(librarian, book).ok);
         const auto id = store.books.first().id;
         auto updated = *service.findBook(id);
         updated.title = QStringLiteral("三体（新版）");
         updated.total = 4;
-        QVERIFY(service.updateBook(admin, updated).ok);
+        QVERIFY(service.updateBook(librarian, updated).ok);
         const auto saved = *service.findBook(id);
         QCOMPARE(saved.title, QStringLiteral("三体（新版）"));
         QCOMPARE(saved.isbn, QStringLiteral("978-7-5366"));
@@ -62,7 +62,7 @@ private slots:
         InMemoryStore store;
         AuthApplicationService auth(store);
         BookApplicationService service(store, store, auth);
-        const Session admin = adminSession();
+        const Session librarian = librarianSession();
         for (int i = 0; i < 5; ++i) {
             Book book;
             book.id = 10 + i;
@@ -80,11 +80,11 @@ private slots:
         QCOMPARE(result.items.size(), 2);
         QCOMPARE(result.items.first().id, 12);
         QCOMPARE(result.totalPages(), 3);
-        QVERIFY(service.archiveBook(admin, 10).ok);
+        QVERIFY(service.archiveBook(librarian, 10).ok);
         query.includeArchived = true;
         QCOMPARE(service.searchBooks(query, PageRequest{1, 100}).totalItems, 5);
         QCOMPARE(service.summary().items.first().archivedTitles, 1);
-        QVERIFY(service.restoreBook(admin, 10).ok);
+        QVERIFY(service.restoreBook(librarian, 10).ok);
         QCOMPARE(service.summary().items.first().archivedTitles, 0);
     }
 
@@ -99,12 +99,12 @@ private slots:
         book.category = QStringLiteral("旧分类");
         store.books.append(book);
         BookApplicationService books(store, store, auth);
-        const Session admin = adminSession();
+        const Session librarian = librarianSession();
         Kind renamed = store.kinds.first();
         renamed.name = QStringLiteral("新分类");
-        QVERIFY(books.saveKind(admin, renamed).ok);
+        QVERIFY(books.saveKind(librarian, renamed).ok);
         QCOMPARE(store.books.first().category, QStringLiteral("新分类"));
-        const auto result = books.removeKind(admin, 1);
+        const auto result = books.removeKind(librarian, 1);
         QVERIFY(!result.ok);
         QCOMPARE(result.code, ErrorCode::Conflict);
     }

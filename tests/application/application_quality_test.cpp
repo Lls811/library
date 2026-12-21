@@ -17,7 +17,7 @@ using namespace Library::Application;
 
 namespace {
 
-Session makeSession(WorkerRole role, int userId = 1)
+Session makeSession(WorkerRole role, int userId = 1, bool superAdmin = false)
 {
     Session session;
     session.authenticated = true;
@@ -26,6 +26,7 @@ Session makeSession(WorkerRole role, int userId = 1)
                                                   : QStringLiteral("staff");
     session.displayName = session.username;
     session.role = role;
+    session.isSuperAdmin = superAdmin;
     return session;
 }
 
@@ -106,11 +107,13 @@ void ApplicationQualityTest::writesRequireAuthenticatedAuthorizedActor()
 
     QCOMPARE(books.addBook(anonymous, book).code, ErrorCode::Unauthenticated);
     QCOMPARE(books.addBook(reader, book).code, ErrorCode::Forbidden);
+    QCOMPARE(books.addBook(administrator, book).code, ErrorCode::Forbidden);
     QVERIFY(books.addBook(librarian, book).ok);
 
     SystemInformation information;
     information.libraryName = QStringLiteral("测试图书馆");
     QCOMPARE(settings.updateInformation(reader, information).code, ErrorCode::Forbidden);
+    QCOMPARE(settings.updateInformation(librarian, information).code, ErrorCode::Forbidden);
     QVERIFY(settings.updateInformation(administrator, information).ok);
 
     QCOMPARE(notices.add(librarian, QStringLiteral("公告"), QStringLiteral("正文")).code,
@@ -121,6 +124,7 @@ void ApplicationQualityTest::writesRequireAuthenticatedAuthorizedActor()
     QCOMPARE(store.audits.size(), 1);
     QCOMPARE(store.audits.first().operatorName, reader.displayName);
     QCOMPARE(audit.clear(reader).code, ErrorCode::Forbidden);
+    QCOMPARE(audit.clear(librarian).code, ErrorCode::Forbidden);
     QVERIFY(audit.clear(administrator).ok);
     QVERIFY(store.audits.isEmpty());
 }
@@ -130,30 +134,50 @@ void ApplicationQualityTest::readerPasswordSelfServiceAndSelfDisableRules()
     InMemoryStore store;
     AuthApplicationService auth(store);
     UserApplicationService users(store, store, auth);
-    const Session administrator = makeSession(WorkerRole::Administrator, 10000);
+    const Session superAdmin = makeSession(WorkerRole::Administrator, 10000, true);
+    const Session administrator = makeSession(WorkerRole::Administrator, 10002);
+    const Session librarian = makeSession(WorkerRole::Librarian, 10001);
     const Session reader = makeSession(WorkerRole::Reader, 1);
     const Session otherReader = makeSession(WorkerRole::Reader, 2);
+
+    Worker superRow;
+    superRow.id = 10000;
+    superRow.employeeNo = QStringLiteral("ADMIN-001");
+    superRow.name = QStringLiteral("系统管理员");
+    superRow.username = QStringLiteral("admin");
+    superRow.role = WorkerRole::Administrator;
+    superRow.isSuperAdmin = true;
+    store.workers.append(superRow);
 
     Reader profile;
     profile.id = 1;
     profile.name = QStringLiteral("读者");
     profile.username = QStringLiteral("reader");
-    QVERIFY(users.createReader(administrator, profile, QStringLiteral("secret")).ok);
+    QCOMPARE(users.createReader(administrator, profile, QStringLiteral("secret")).code,
+             ErrorCode::Forbidden);
+    QVERIFY(users.createReader(librarian, profile, QStringLiteral("secret")).ok);
     QVERIFY(users.changeReaderPassword(reader, 1, QStringLiteral("newpass")).ok);
     QCOMPARE(users.changeReaderPassword(otherReader, 1, QStringLiteral("hacked")).code,
              ErrorCode::Forbidden);
     QCOMPARE(users.setReaderBlacklisted(reader, 1, true).code, ErrorCode::Forbidden);
 
     Worker staff;
-    staff.id = 10000;
-    staff.employeeNo = QStringLiteral("A-001");
+    staff.id = 10002;
+    staff.employeeNo = QStringLiteral("A-002");
     staff.name = QStringLiteral("管理员");
-    staff.username = QStringLiteral("admin");
+    staff.username = QStringLiteral("admin2");
     staff.role = WorkerRole::Administrator;
-    QVERIFY(users.createWorker(administrator, staff, QStringLiteral("secret")).ok);
-    QCOMPARE(users.setWorkerEnabled(administrator, 10000, false).code, ErrorCode::Validation);
-    QCOMPARE(users.createWorker(makeSession(WorkerRole::Librarian, 10001), staff,
-                                 QStringLiteral("secret")).code,
+    QCOMPARE(users.createWorker(administrator, staff, QStringLiteral("secret")).code,
+             ErrorCode::Forbidden);
+    QVERIFY(users.createWorker(superAdmin, staff, QStringLiteral("secret")).ok);
+    auto created = *users.findWorker(10002);
+    QVERIFY(!created.isSuperAdmin);
+    created.name = QStringLiteral("管理员二号");
+    QCOMPARE(users.saveWorker(administrator, created).code, ErrorCode::Forbidden);
+    QCOMPARE(users.saveWorker(superAdmin, created).ok, true);
+    QCOMPARE(users.findWorker(10002)->name, QStringLiteral("管理员二号"));
+    QCOMPARE(users.setWorkerEnabled(superAdmin, 10000, false).code, ErrorCode::Validation);
+    QCOMPARE(users.createWorker(librarian, staff, QStringLiteral("secret")).code,
              ErrorCode::Forbidden);
 }
 
@@ -169,6 +193,7 @@ void ApplicationQualityTest::readFailuresPropagateThroughQueryResults()
     NotificationApplicationService notifications(store, store, store);
     AuditApplicationService audit(store, auth);
     const Session reader = makeSession(WorkerRole::Reader, 1);
+    const Session librarian = makeSession(WorkerRole::Librarian, 10001);
     const Session administrator = makeSession(WorkerRole::Administrator, 10000);
 
     store.failBooks = true;
@@ -178,7 +203,7 @@ void ApplicationQualityTest::readFailuresPropagateThroughQueryResults()
     QVERIFY(!books.summary().ok);
 
     store.failLoans = true;
-    const auto loanResult = loans.searchLoans(administrator, {});
+    const auto loanResult = loans.searchLoans(librarian, {});
     QVERIFY(!loanResult.ok);
     QCOMPARE(loanResult.code, ErrorCode::Unavailable);
 
@@ -252,9 +277,11 @@ void ApplicationQualityTest::loanQueriesAreScopedToReaderAndRejectWrongRoles()
 
     const Session anonymous;
     const Session reader = makeSession(WorkerRole::Reader, 1);
-    const Session statistician = makeSession(WorkerRole::Statistician, 10003);
+    const Session librarian = makeSession(WorkerRole::Librarian, 10001);
+    const Session administrator = makeSession(WorkerRole::Administrator, 10000);
     QCOMPARE(loans.borrowBook(anonymous, 1, 10).code, ErrorCode::Unauthenticated);
     QCOMPARE(loans.borrowBook(reader, 2, 10).code, ErrorCode::Forbidden);
+    QCOMPARE(loans.borrowBook(administrator, 1, 10).code, ErrorCode::Forbidden);
     QVERIFY(loans.borrowBook(reader, 1, 10).ok);
 
     BorrowQuery query;
@@ -263,7 +290,8 @@ void ApplicationQualityTest::loanQueriesAreScopedToReaderAndRejectWrongRoles()
     QVERIFY(rows.ok);
     QCOMPARE(rows.size(), 1);
     QCOMPARE(rows.items.first().loan.readerId, 1);
-    QCOMPARE(loans.searchLoans(statistician, {}).code, ErrorCode::Forbidden);
+    QCOMPARE(loans.searchLoans(administrator, {}).code, ErrorCode::Forbidden);
+    QVERIFY(loans.searchLoans(librarian, {}).ok);
 }
 
 void ApplicationQualityTest::dashboardSnapshotIsComputedInApplicationLayer()
@@ -322,17 +350,19 @@ void ApplicationQualityTest::notificationsApplyVisibilityAndDueDateRules()
     QCOMPARE(readerSnapshot.dueSoonLoans.size(), 1);
     QCOMPARE(readerSnapshot.totalCount(), 4);
 
+    NotificationSnapshot librarianSnapshot;
+    QVERIFY(notifications.load(makeSession(WorkerRole::Librarian, 10001), librarianSnapshot).ok);
+    QCOMPARE(librarianSnapshot.publishedNotices.size(), 2);
+    QCOMPARE(librarianSnapshot.overdueLoans.size(), 2);
+    QCOMPARE(librarianSnapshot.dueSoonLoans.size(), 1);
+    QCOMPARE(librarianSnapshot.totalCount(), 5);
+
     NotificationSnapshot adminSnapshot;
     QVERIFY(notifications.load(makeSession(WorkerRole::Administrator, 10000), adminSnapshot).ok);
-    QCOMPARE(adminSnapshot.overdueLoans.size(), 2);
-    QCOMPARE(adminSnapshot.dueSoonLoans.size(), 1);
-    QCOMPARE(adminSnapshot.totalCount(), 5);
-
-    NotificationSnapshot statisticianSnapshot;
-    QVERIFY(notifications.load(makeSession(WorkerRole::Statistician, 10003), statisticianSnapshot).ok);
-    QCOMPARE(statisticianSnapshot.publishedNotices.size(), 2);
-    QVERIFY(statisticianSnapshot.overdueLoans.isEmpty());
-    QVERIFY(statisticianSnapshot.dueSoonLoans.isEmpty());
+    QCOMPARE(adminSnapshot.publishedNotices.size(), 2);
+    QVERIFY(adminSnapshot.overdueLoans.isEmpty());
+    QVERIFY(adminSnapshot.dueSoonLoans.isEmpty());
+    QCOMPARE(adminSnapshot.totalCount(), 2);
 }
 
 QTEST_GUILESS_MAIN(ApplicationQualityTest)

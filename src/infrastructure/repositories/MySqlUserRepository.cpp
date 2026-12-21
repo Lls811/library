@@ -15,14 +15,12 @@ constexpr int kLoginTimeHour = 12;
 QString roleCode(WorkerRole role)
 {
     return role == WorkerRole::Administrator ? QStringLiteral("administrator")
-         : role == WorkerRole::Statistician ? QStringLiteral("statistician")
-                                            : QStringLiteral("librarian");
+                                             : QStringLiteral("librarian");
 }
 
 WorkerRole roleFromCode(const QString &code)
 {
     if (code == QLatin1String("administrator")) return WorkerRole::Administrator;
-    if (code == QLatin1String("statistician")) return WorkerRole::Statistician;
     return WorkerRole::Librarian;
 }
 
@@ -249,7 +247,7 @@ OperationResult MySqlUserRepository::findWorkerById(int id, Worker &worker, bool
     QSqlQuery query(*db());
     query.prepare(QStringLiteral(
         "SELECT u.id,w.employee_no,u.username,u.password_salt,u.password_hash,u.enabled,"
-        "u.last_login,ur.role_code,p.name,p.phone FROM workers w JOIN users u ON u.id=w.user_id "
+        "u.last_login,ur.role_code,p.name,p.phone,w.is_super_admin FROM workers w JOIN users u ON u.id=w.user_id "
         "JOIN users_profile p ON p.id=u.id LEFT JOIN user_roles ur ON ur.user_id=u.id WHERE u.id=?"));
     query.addBindValue(id);
     if (!query.exec()) return failure(query.lastError().text());
@@ -264,6 +262,7 @@ OperationResult MySqlUserRepository::findWorkerById(int id, Worker &worker, bool
     worker.role = roleFromCode(query.value(7).toString());
     worker.name = query.value(8).toString();
     worker.phone = query.value(9).toString();
+    worker.isSuperAdmin = query.value(10).toBool();
     found = true;
     return OperationResult::success();
 }
@@ -293,7 +292,7 @@ OperationResult MySqlUserRepository::searchWorkers(const QString &keyword, const
     result.totalItems = count.value(0).toInt();
     QSqlQuery query(*db());
     query.prepare(QStringLiteral(
-        "SELECT u.id,w.employee_no,u.username,u.enabled,u.last_login,ur.role_code,p.name,p.phone %1 "
+        "SELECT u.id,w.employee_no,u.username,u.enabled,u.last_login,ur.role_code,p.name,p.phone,w.is_super_admin %1 "
         "ORDER BY u.id LIMIT ? OFFSET ?").arg(base).arg(where));
     bindFilter(query);
     query.addBindValue(page.pageSize);
@@ -309,6 +308,7 @@ OperationResult MySqlUserRepository::searchWorkers(const QString &keyword, const
         worker.role = roleFromCode(query.value(5).toString());
         worker.name = query.value(6).toString();
         worker.phone = query.value(7).toString();
+        worker.isSuperAdmin = query.value(8).toBool();
         result.items.append(worker);
     }
     return OperationResult::success();
@@ -326,7 +326,7 @@ OperationResult MySqlUserRepository::saveWorker(const Worker &worker, bool isNew
         QSqlQuery current(*db());
         current.prepare(QStringLiteral(
             "SELECT w.employee_no,u.username,u.password_salt,u.password_hash,u.enabled,u.last_login,"
-            "ur.role_code,p.name,p.phone FROM workers w JOIN users u ON u.id=w.user_id "
+            "ur.role_code,p.name,p.phone,w.is_super_admin FROM workers w JOIN users u ON u.id=w.user_id "
             "JOIN users_profile p ON p.id=u.id LEFT JOIN user_roles ur ON ur.user_id=u.id "
             "WHERE w.user_id=? FOR UPDATE"));
         current.addBindValue(worker.id);
@@ -340,7 +340,8 @@ OperationResult MySqlUserRepository::saveWorker(const Worker &worker, bool isNew
             && sameLoginDate(current.value(5).toDateTime(), expected->lastLoginDate)
             && current.value(6).toString() == roleCode(expected->role)
             && current.value(7).toString() == expected->name
-            && current.value(8).toString() == expected->phone;
+            && current.value(8).toString() == expected->phone
+            && current.value(9).toBool() == expected->isSuperAdmin;
         if (!unchanged) return failure(QStringLiteral("馆员记录已被其他客户端修改，请刷新后重试。"), ErrorCode::Conflict);
     }
     QSqlQuery identity(*db());
@@ -376,10 +377,12 @@ OperationResult MySqlUserRepository::saveWorker(const Worker &worker, bool isNew
     profile.addBindValue(worker.phone);
     if (!profile.exec()) return failure(profile.lastError().text());
     QSqlQuery row(*db());
-    row.prepare(QStringLiteral("INSERT INTO workers(user_id,employee_no) VALUES(?,?) "
-                               "ON DUPLICATE KEY UPDATE employee_no=VALUES(employee_no)"));
+    row.prepare(QStringLiteral("INSERT INTO workers(user_id,employee_no,is_super_admin) VALUES(?,?,?) "
+                               "ON DUPLICATE KEY UPDATE employee_no=VALUES(employee_no),"
+                               "is_super_admin=VALUES(is_super_admin)"));
     row.addBindValue(worker.id);
     row.addBindValue(worker.employeeNo);
+    row.addBindValue(worker.isSuperAdmin);
     if (!row.exec()) return failure(row.lastError().text());
     QSqlQuery clearRole(*db());
     clearRole.prepare(QStringLiteral("DELETE FROM user_roles WHERE user_id=?"));

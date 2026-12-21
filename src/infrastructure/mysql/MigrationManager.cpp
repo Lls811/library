@@ -1,5 +1,7 @@
 #include "infrastructure/mysql/MigrationManager.h"
 
+#include "domain/AccountSecurity.h"
+
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -56,6 +58,7 @@ bool MigrationManager::migrate(QSqlDatabase &database, QString &errorMessage) co
         "FOREIGN KEY(id) REFERENCES users(id))",
         "CREATE TABLE IF NOT EXISTS workers ("
         "user_id INT PRIMARY KEY, employee_no VARCHAR(40) NOT NULL UNIQUE, "
+        "is_super_admin TINYINT NOT NULL DEFAULT 0, "
         "FOREIGN KEY(user_id) REFERENCES users(id))",
         "CREATE TABLE IF NOT EXISTS roles ("
         "role_code VARCHAR(40) PRIMARY KEY, role_name VARCHAR(80) NOT NULL)",
@@ -181,6 +184,21 @@ bool MigrationManager::migrate(QSqlDatabase &database, QString &errorMessage) co
         }
     }
 
+    {
+        QSqlQuery checkSuperAdmin(database);
+        checkSuperAdmin.prepare("SHOW COLUMNS FROM workers LIKE ?");
+        checkSuperAdmin.addBindValue(QStringLiteral("is_super_admin"));
+        if (!checkSuperAdmin.exec()) {
+            setError(checkSuperAdmin.lastError().text());
+            return false;
+        }
+        if (!checkSuperAdmin.next()
+            && !execute(QStringLiteral("ALTER TABLE workers ADD COLUMN is_super_admin "
+                                       "TINYINT NOT NULL DEFAULT 0"))) {
+            return false;
+        }
+    }
+
     QSqlQuery categories(database);
     if (!categories.exec("SELECT DISTINCT TRIM(category) FROM books "
                          "WHERE category IS NOT NULL AND TRIM(category) <> ''")) {
@@ -224,19 +242,147 @@ bool MigrationManager::migrate(QSqlDatabase &database, QString &errorMessage) co
 
     const QStringList roleStatements = {
         "INSERT IGNORE INTO roles(role_code,role_name) VALUES"
-        "('reader','读者'),('librarian','馆员'),('administrator','管理员'),('statistician','统计员')",
+        "('reader','读者'),('librarian','馆员'),('administrator','管理员')",
         "INSERT IGNORE INTO permissions(permission_code,permission_name) VALUES"
-        "('borrow','借阅图书'),('manage_books','管理图书'),('manage_readers','管理读者'),"
-        "('manage_workers','管理馆员'),('view_statistics','查看统计')",
+        "('borrow','借阅图书'),('manage_books','管理图书与分类'),('manage_readers','管理读者'),"
+        "('manage_workers','管理人员与系统配置'),('view_statistics','查看统计')",
+        // 旧的统计员账号迁移为馆员，随后删除统计员角色及其授权关系。
+        "INSERT IGNORE INTO user_roles(user_id,role_code) "
+        "SELECT user_id,'librarian' FROM user_roles WHERE role_code='statistician'",
+        "DELETE FROM user_roles WHERE role_code='statistician'",
+        "DELETE FROM role_permissions WHERE role_code IN "
+        "('reader','librarian','administrator','statistician')",
+        "DELETE FROM roles WHERE role_code='statistician'",
+        // 管理员不再拥有图书、分类、读者和借阅权限；馆员负责日常业务。
         "INSERT IGNORE INTO role_permissions(role_code,permission_code) VALUES"
-        "('reader','borrow'),('librarian','borrow'),('librarian','manage_books'),"
-        "('librarian','manage_readers'),('administrator','borrow'),"
-        "('administrator','manage_books'),('administrator','manage_readers'),"
-        "('administrator','manage_workers'),('administrator','view_statistics'),"
-        "('statistician','view_statistics')"
+        "('reader','borrow'),"
+        "('librarian','borrow'),('librarian','manage_books'),"
+        "('librarian','manage_readers'),('librarian','view_statistics'),"
+        "('administrator','manage_workers'),('administrator','view_statistics')"
     };
     for (const auto &statement : roleStatements) {
         if (!execute(statement)) return false;
+    }
+
+    // 首次安装/旧库升级时确保存在一个初始超级管理员（权限类别仍为管理员）。
+    {
+        QSqlQuery superCount(database);
+        if (!superCount.exec("SELECT COUNT(*) FROM workers WHERE is_super_admin=1")
+            || !superCount.next()) {
+            setError(superCount.lastError().text());
+            return false;
+        }
+        if (superCount.value(0).toInt() > 0) return true;
+
+        QSqlQuery existingAdmin(database);
+        if (!existingAdmin.exec(
+                "SELECT w.user_id FROM workers w JOIN users u ON u.id=w.user_id "
+                "JOIN user_roles ur ON ur.user_id=w.user_id "
+                "WHERE ur.role_code='administrator' "
+                "ORDER BY CASE WHEN u.username='admin' THEN 0 ELSE 1 END, w.user_id LIMIT 1")) {
+            setError(existingAdmin.lastError().text());
+            return false;
+        }
+        if (existingAdmin.next()) {
+            QSqlQuery promote(database);
+            promote.prepare("UPDATE workers SET is_super_admin=1 WHERE user_id=?");
+            promote.addBindValue(existingAdmin.value(0).toInt());
+            if (!promote.exec()) {
+                setError(promote.lastError().text());
+                return false;
+            }
+            return true;
+        }
+
+        int adminId = 10000;
+        QSqlQuery idCheck(database);
+        idCheck.prepare("SELECT 1 FROM users WHERE id=? "
+                        "UNION SELECT 1 FROM readers WHERE id=? "
+                        "UNION SELECT 1 FROM workers WHERE user_id=? LIMIT 1");
+        idCheck.addBindValue(adminId);
+        idCheck.addBindValue(adminId);
+        idCheck.addBindValue(adminId);
+        if (!idCheck.exec()) {
+            setError(idCheck.lastError().text());
+            return false;
+        }
+        if (idCheck.next()) {
+            QSqlQuery maxId(database);
+            if (!maxId.exec("SELECT GREATEST("
+                            "COALESCE((SELECT MAX(id) FROM users),0),"
+                            "COALESCE((SELECT MAX(id) FROM readers),0),"
+                            "COALESCE((SELECT MAX(user_id) FROM workers),0)) + 1")
+                || !maxId.next()) {
+                setError(maxId.lastError().text());
+                return false;
+            }
+            adminId = maxId.value(0).toInt();
+        }
+
+        QString username = QStringLiteral("admin");
+        for (int suffix = 0;; ++suffix) {
+            QSqlQuery nameCheck(database);
+            nameCheck.prepare("SELECT 1 FROM users WHERE LOWER(username)=LOWER(?) LIMIT 1");
+            nameCheck.addBindValue(username);
+            if (!nameCheck.exec()) {
+                setError(nameCheck.lastError().text());
+                return false;
+            }
+            if (!nameCheck.next()) break;
+            username = QStringLiteral("superadmin%1").arg(suffix + 1);
+        }
+
+        QString employeeNo = QStringLiteral("ADMIN-001");
+        QSqlQuery employeeCheck(database);
+        employeeCheck.prepare("SELECT 1 FROM workers WHERE employee_no=? LIMIT 1");
+        employeeCheck.addBindValue(employeeNo);
+        if (!employeeCheck.exec()) {
+            setError(employeeCheck.lastError().text());
+            return false;
+        }
+        if (employeeCheck.next()) {
+            employeeNo = QStringLiteral("ADMIN-%1").arg(adminId);
+        }
+
+        // 初始超级管理员默认凭据 admin/admin；首次登录后应立即修改密码。
+        const QByteArray salt = QByteArray::fromHex("00112233445566778899aabbccddeeff");
+        const QByteArray hash = Library::Domain::AccountSecurity::hashPassword(
+            QStringLiteral("admin"), salt);
+        QSqlQuery user(database);
+        user.prepare("INSERT INTO users(id,username,password_salt,password_hash,enabled,"
+                     "blacklisted,last_login) VALUES(?,?,?,?,1,0,NULL)");
+        user.addBindValue(adminId);
+        user.addBindValue(username);
+        user.addBindValue(salt);
+        user.addBindValue(hash);
+        if (!user.exec()) {
+            setError(user.lastError().text());
+            return false;
+        }
+        QSqlQuery profile(database);
+        profile.prepare("INSERT INTO users_profile(id,name,phone) VALUES(?,?,?)");
+        profile.addBindValue(adminId);
+        profile.addBindValue(QStringLiteral("系统管理员"));
+        profile.addBindValue(QString());
+        if (!profile.exec()) {
+            setError(profile.lastError().text());
+            return false;
+        }
+        QSqlQuery worker(database);
+        worker.prepare("INSERT INTO workers(user_id,employee_no,is_super_admin) VALUES(?,?,1)");
+        worker.addBindValue(adminId);
+        worker.addBindValue(employeeNo);
+        if (!worker.exec()) {
+            setError(worker.lastError().text());
+            return false;
+        }
+        QSqlQuery role(database);
+        role.prepare("INSERT INTO user_roles(user_id,role_code) VALUES(?, 'administrator')");
+        role.addBindValue(adminId);
+        if (!role.exec()) {
+            setError(role.lastError().text());
+            return false;
+        }
     }
     return true;
 }

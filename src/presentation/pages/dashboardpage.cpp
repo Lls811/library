@@ -131,12 +131,7 @@ void DashboardPage::buildUi()
                        [this] { emit catalogRequested(QString()); }, true);
         addQuickAction(QStringLiteral("查看我的图书馆"),
                        [this] { emit myLibraryRequested(); }, false);
-    } else if (session.role == Library::WorkerRole::Statistician) {
-        addQuickAction(QStringLiteral("图书目录"),
-                       [this] { emit catalogRequested(QString()); }, true);
-        addQuickAction(QStringLiteral("统计看板"),
-                       [this] { emit statisticsRequested(); }, false);
-    } else {
+    } else if (session.role == Library::WorkerRole::Librarian) {
         addQuickAction(QStringLiteral("图书目录"),
                        [this] { emit catalogRequested(QString()); }, true);
         addQuickAction(QStringLiteral("图书管理"),
@@ -145,6 +140,16 @@ void DashboardPage::buildUi()
                        [this] { emit circulationManagementRequested(); }, false);
         addQuickAction(QStringLiteral("读者管理"),
                        [this] { emit readerManagementRequested(); }, false);
+    } else {
+        // 管理员只做系统管理：人员、系统配置、审计与统计，不进入日常图书/借阅/读者业务。
+        addQuickAction(QStringLiteral("人员管理"),
+                       [this] { emit staffManagementRequested(); }, true);
+        addQuickAction(QStringLiteral("统计看板"),
+                       [this] { emit statisticsRequested(); }, false);
+        addQuickAction(QStringLiteral("系统设置"),
+                       [this] { emit settingsRequested(); }, false);
+        addQuickAction(QStringLiteral("操作日志"),
+                       [this] { emit auditRequested(); }, false);
     }
     quickActions->addStretch();
     root->addLayout(quickActions);

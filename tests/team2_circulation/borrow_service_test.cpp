@@ -24,14 +24,14 @@ class LoanApplicationServiceTest : public QObject
         FakeInformation information;
         AuthApplicationService auth{store};
         LoanApplicationService service{store, store, store, store, auth, &information};
-        Session admin;
+        Session librarian;
         Session reader;
         Fixture()
         {
-            admin.authenticated = true;
-            admin.userId = 10000;
-            admin.username = QStringLiteral("admin");
-            admin.role = WorkerRole::Administrator;
+            librarian.authenticated = true;
+            librarian.userId = 10001;
+            librarian.username = QStringLiteral("librarian");
+            librarian.role = WorkerRole::Librarian;
             reader.authenticated = true;
             reader.userId = 1;
             reader.username = QStringLiteral("reader");
@@ -56,48 +56,48 @@ private slots:
     void borrowDecrementsStockAndRejectsInvalidRequests()
     {
         Fixture f;
-        QVERIFY(f.service.borrowBook(f.admin, 1, 1001).ok);
+        QVERIFY(f.service.borrowBook(f.librarian, 1, 1001).ok);
         QCOMPARE(f.store.books.first().available, 1);
-        QVERIFY(!f.service.borrowBook(f.admin, 1, 1001).ok);
-        QVERIFY(!f.service.borrowBook(f.admin, 2, 1001).ok);
-        QVERIFY(!f.service.borrowBook(f.admin, 3, 1001).ok);
-        QVERIFY(!f.service.borrowBook(f.admin, 1, 1003).ok);
+        QVERIFY(!f.service.borrowBook(f.librarian, 1, 1001).ok);
+        QVERIFY(!f.service.borrowBook(f.librarian, 2, 1001).ok);
+        QVERIFY(!f.service.borrowBook(f.librarian, 3, 1001).ok);
+        QVERIFY(!f.service.borrowBook(f.librarian, 1, 1003).ok);
     }
 
     void returnRestoresStockAndPromotesReservation()
     {
         Fixture f;
-        QVERIFY(f.service.reserveBook(f.admin, 1, 1002).ok);
+        QVERIFY(f.service.reserveBook(f.librarian, 1, 1002).ok);
         QCOMPARE(f.store.reservations.first().state, ReservationState::Waiting);
-        const auto result = f.service.returnBook(f.admin, 4, 1002);
+        const auto result = f.service.returnBook(f.librarian, 4, 1002);
         QVERIFY(result.ok);
         QVERIFY(result.message.contains(QStringLiteral("1")));
         QCOMPARE(f.store.reservations.first().state, ReservationState::Ready);
         QCOMPARE(f.store.books.at(1).available, 1);
-        QVERIFY(f.service.borrowBook(f.admin, 1, 1002).ok);
+        QVERIFY(f.service.borrowBook(f.librarian, 1, 1002).ok);
         QCOMPARE(f.store.reservations.first().state, ReservationState::Fulfilled);
     }
 
     void renewalAndRulesAreEnforced()
     {
         Fixture f;
-        QVERIFY(f.service.borrowBook(f.admin, 1, 1001).ok);
+        QVERIFY(f.service.borrowBook(f.librarian, 1, 1001).ok);
         const auto before = f.store.loans.last().dueDate;
-        QVERIFY(f.service.renewBook(f.admin, 1, 1001).ok);
+        QVERIFY(f.service.renewBook(f.librarian, 1, 1001).ok);
         QCOMPARE(f.store.loans.last().dueDate, before.addDays(30));
-        QVERIFY(!f.service.renewBook(f.admin, 1, 1001).ok);
-        QVERIFY(f.service.reserveBook(f.admin, 1, 1002).ok);
-        QVERIFY(!f.service.borrowBook(f.admin, 5, 1002).ok); // reserved copy belongs to reader 1
+        QVERIFY(!f.service.renewBook(f.librarian, 1, 1001).ok);
+        QVERIFY(f.service.reserveBook(f.librarian, 1, 1002).ok);
+        QVERIFY(!f.service.borrowBook(f.librarian, 5, 1002).ok); // reserved copy belongs to reader 1
     }
 
     void cancelReadyReservationPromotesNextWaiter()
     {
         Fixture f;
-        QVERIFY(f.service.reserveBook(f.admin, 1, 1002).ok);
-        QVERIFY(f.service.reserveBook(f.admin, 5, 1002).ok);
-        QVERIFY(f.service.returnBook(f.admin, 4, 1002).ok);
+        QVERIFY(f.service.reserveBook(f.librarian, 1, 1002).ok);
+        QVERIFY(f.service.reserveBook(f.librarian, 5, 1002).ok);
+        QVERIFY(f.service.returnBook(f.librarian, 4, 1002).ok);
         const int firstId = f.store.reservations.first().id;
-        QVERIFY(f.service.cancelReservation(f.admin, firstId).ok);
+        QVERIFY(f.service.cancelReservation(f.librarian, firstId).ok);
         QCOMPARE(f.store.reservations.at(0).state, ReservationState::Cancelled);
         QCOMPARE(f.store.reservations.at(1).state, ReservationState::Ready);
     }
@@ -105,7 +105,7 @@ private slots:
     void overdueRulesAndSearch()
     {
         Fixture f;
-        const auto rows = f.service.searchLoans(f.admin, {});
+        const auto rows = f.service.searchLoans(f.librarian, {});
         QVERIFY(rows.ok);
         QVERIFY(!rows.items.isEmpty());
         const Loan overdue{1, 1001, QDate(2026,1,1), QDate(2026,2,28), {}, false, 0};
@@ -113,7 +113,7 @@ private slots:
         QCOMPARE(f.service.overdueDays(overdue), 10);
         QCOMPARE(f.service.fineCents(overdue), 500);
         BorrowQuery query; query.readerId = 4; query.status = 1;
-        QCOMPARE(f.service.searchLoans(f.admin, query).size(), 1);
+        QCOMPARE(f.service.searchLoans(f.librarian, query).size(), 1);
     }
 };
 

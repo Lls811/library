@@ -33,7 +33,8 @@ OperationResult NotificationApplicationService::load(const Session &actor,
         if (notice.published) result.publishedNotices.append(notice);
     }
 
-    if (actor.role == WorkerRole::Statistician) {
+    // 管理员只处理系统公告，不参与借阅提醒；借阅提醒面向馆员和读者本人。
+    if (actor.role == WorkerRole::Administrator) {
         snapshot = result;
         return OperationResult::success();
     }

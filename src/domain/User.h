@@ -22,8 +22,8 @@ struct Reader {
 
 namespace Library {
 
-// 工作人员角色：读者、馆员、管理员、统计员。
-enum class WorkerRole { Reader, Librarian, Administrator, Statistician };
+// 工作人员角色：读者、馆员、管理员。超级管理员通过 isSuperAdmin 标记，权限类别仍为管理员。
+enum class WorkerRole { Reader, Librarian, Administrator };
 
 // 工作人员
 struct Worker {
@@ -37,6 +37,7 @@ struct Worker {
     QString username;
     QByteArray passwordSalt;
     QByteArray passwordHash;
+    bool isSuperAdmin = false; // 仅初始超级管理员为 true，用于管理员账号管理
 };
 
 } // namespace Library

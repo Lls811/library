@@ -287,10 +287,8 @@ void MainWindow::buildMainPage() {
             roleName = QStringLiteral("馆员");
             break;
         case Library::WorkerRole::Administrator:
-            roleName = QStringLiteral("管理员");
-            break;
-        case Library::WorkerRole::Statistician:
-            roleName = QStringLiteral("统计员");
+            roleName = session.isSuperAdmin ? QStringLiteral("管理员（超级管理员）")
+                                            : QStringLiteral("管理员");
             break;
         }
         profileName->setText(QStringLiteral("姓名：%1").arg(session.displayName));
@@ -354,10 +352,26 @@ void MainWindow::buildMainPage() {
     connect(workerManagementPage, &WorkerManagementPage::dataChanged,
             this, [this] {
         workerManagementPage->refresh();
+        // 当前登录人员修改自身资料后，同步会话显示与统计页面。
+        const auto current = appContext.session();
+        if (const auto updated = services.userService.findWorker(current.userId)) {
+            Library::Session refreshed = current;
+            refreshed.displayName = updated->name;
+            refreshed.username = updated->username;
+            refreshed.isSuperAdmin = updated->isSuperAdmin;
+            appContext.setSession(refreshed);
+            if (profileButton) {
+                profileButton->setText(refreshed.displayName.isEmpty()
+                                           ? refreshed.username
+                                           : refreshed.displayName);
+            }
+        }
+        refreshDashboard();
+        if (statisticsPage) statisticsPage->refresh();
     });
     connect(workerManagementPage, &WorkerManagementPage::errorOccurred,
             this, &MainWindow::error);
-    addPage(QStringLiteral("馆员管理"), workerManagementPage);
+    addPage(QStringLiteral("人员管理"), workerManagementPage);
     statisticsPage = new Library::Presentation::StatisticsPage(&services.statisticsService);
     addPage(QStringLiteral("统计看板"), statisticsPage);
     settingsPage = new Library::Presentation::SettingsPage(&services.settingsService);
@@ -661,6 +675,12 @@ DashboardPage *MainWindow::createDashboardPage()
             [this] { navigation->setCurrentRow(5); });
     connect(page, &DashboardPage::readerManagementRequested, this,
             [this] { navigation->setCurrentRow(6); });
+    connect(page, &DashboardPage::staffManagementRequested, this,
+            [this] { navigation->setCurrentRow(7); });
+    connect(page, &DashboardPage::settingsRequested, this,
+            [this] { navigation->setCurrentRow(9); });
+    connect(page, &DashboardPage::auditRequested, this,
+            [this] { navigation->setCurrentRow(11); });
     connect(page, &DashboardPage::bookSelected, this,
             [this](int bookId, const QString &category) {
         detailPage->setReturnCategory(category);
@@ -720,45 +740,18 @@ void MainWindow::handleSyncRecovered()
 
 void MainWindow::showBorrowPage()
 {
+    const auto session = appContext.session();
     if (!borrowPage || mainPages.size() < 2
-        || appContext.session().role == Library::WorkerRole::Statistician) {
+        || (session.role != Library::WorkerRole::Reader
+            && session.role != Library::WorkerRole::Librarian)) {
         return;
     }
-    const int row = appContext.session().role == Library::WorkerRole::Reader ? 1 : 5;
+    const int row = session.role == Library::WorkerRole::Reader ? 1 : 5;
     if (navigation->currentRow() != row) {
         navigation->setCurrentRow(row);
     }
     mainContent->setCurrentWidget(mainPages.at(1));
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 void MainWindow::audit(const QString &action, const QString &detail)
 {

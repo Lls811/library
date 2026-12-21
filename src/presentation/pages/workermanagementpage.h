@@ -1,19 +1,17 @@
 #ifndef LIBRARY_PRESENTATION_WORKERMANAGEMENTPAGE_H
 #define LIBRARY_PRESENTATION_WORKERMANAGEMENTPAGE_H
 
-#include "common/OperationResult.h"
+#include "application/UserApplicationService.h"
 #include "common/Session.h"
 #include "domain/User.h"
 
 #include <QWidget>
 #include <optional>
 
-namespace Library::Application {
-class UserApplicationService;
-}
-
 class QComboBox;
+class QLabel;
 class QLineEdit;
+class QPushButton;
 class QTableWidget;
 
 class WorkerManagementPage final : public QWidget
@@ -30,23 +28,52 @@ signals:
     void dataChanged();
     void errorOccurred(const QString &message);
 
-private:
-    std::optional<Library::Worker> selectedWorker();
+private slots:
+    void applyFilter();
     void addWorker();
     void editWorker();
-    void toggleWorkerEnabled();
+    void enableSelected();
+    void disableSelected();
     void changeWorkerPassword();
+    void updateDetails();
+
+private:
+    int selectedWorkerId() const;
+    std::optional<Library::Worker> selectedWorker() const;
+    void fillTable(const QList<Library::Worker> &rows);
+    void focusWorker(int workerId);
+    void updateSummary();
+    void updateActionState();
+    void showResult(const Library::OperationResult &result);
+    bool showWorkerDialog(Library::Worker &worker, const QString &dialogTitle,
+                          bool isNew, QString &password);
+    QString roleText(Library::WorkerRole role) const;
+    QString statusText(bool enabled) const;
 
     Library::Application::UserApplicationService &workerService;
     Library::Session session;
-    QLineEdit *search = nullptr;
-    QLineEdit *employeeNoEdit = nullptr;
-    QLineEdit *nameEdit = nullptr;
-    QLineEdit *phoneEdit = nullptr;
-    QLineEdit *usernameEdit = nullptr;
-    QLineEdit *passwordEdit = nullptr;
-    QComboBox *roleEdit = nullptr;
+
+    QLineEdit *searchEdit = nullptr;
+    QComboBox *roleFilter = nullptr;
+    QComboBox *statusFilter = nullptr;
     QTableWidget *table = nullptr;
+    QLabel *summaryLabel = nullptr;
+    QLabel *statusLabel = nullptr;
+
+    QLabel *detailTitle = nullptr;
+    QLabel *detailEmployeeNo = nullptr;
+    QLabel *detailRole = nullptr;
+    QLabel *detailAccount = nullptr;
+    QLabel *detailPhone = nullptr;
+    QLabel *detailStatus = nullptr;
+    QLabel *detailLastLogin = nullptr;
+    QLabel *detailNote = nullptr;
+
+    QPushButton *addButton = nullptr;
+    QPushButton *editButton = nullptr;
+    QPushButton *enableButton = nullptr;
+    QPushButton *disableButton = nullptr;
+    QPushButton *passwordButton = nullptr;
 };
 
 #endif

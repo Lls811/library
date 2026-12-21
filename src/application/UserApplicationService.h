@@ -18,11 +18,30 @@
 
 namespace Library::Application {
 
+struct WorkerQuery {
+    QString keyword;
+    bool filterByRole = false;
+    WorkerRole role = WorkerRole::Librarian;
+    int status = 0; // 0 全部，1 启用，2 停用
+};
+
+struct WorkerSummary {
+    int total = 0;
+    int enabled = 0;
+    int librarians = 0;
+    int administrators = 0;
+    int superAdministrators = 0;
+};
+
 class UserApplicationService final : public IUserService, public IWorkerService
 {
 public:
     UserApplicationService(IReaderRepository &readers, IUserRepository &users,
                            const IAuthorizationService &authorization);
+
+    bool canManageWorkers(const Session &actor) const;
+    bool canManageAdministrators(const Session &actor) const;
+    bool canManageWorker(const Session &actor, const Worker &target) const;
 
     QueryResult<Reader> allReaders(const QString &keyword = {}) const override;
     QueryResult<Reader> searchReaders(const QString &keyword, const PageRequest &page) const;
@@ -37,7 +56,8 @@ public:
     std::optional<Reader> findReader(int readerId) const;
 
     QueryResult<Worker> allWorkers() const override;
-    QueryResult<Worker> searchWorkers(const QString &keyword, const PageRequest &page) const;
+    QueryResult<Worker> searchWorkers(const WorkerQuery &query, const PageRequest &page) const;
+    QueryResult<WorkerSummary> workerSummary() const;
     OperationResult saveWorker(const Session &actor, const Worker &worker) override;
     OperationResult disableWorker(const Session &actor, int workerId) override;
     OperationResult setWorkerEnabled(const Session &actor, int workerId, bool enabled) override;

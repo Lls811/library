@@ -1,11 +1,13 @@
 #include "presentation/pages/dashboardpage.h"
 #include "presentation/pages/readermanagementpage.h"
+#include "presentation/pages/workermanagementpage.h"
 #include "application/AuthApplicationService.h"
 #include "application/UserApplicationService.h"
 #include "tests/support/inmemorystore.h"
 
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QTableWidget>
 #include <QtTest>
 
@@ -16,6 +18,8 @@ class PageWidgetsTest : public QObject
 private slots:
     void dashboardUsesCurrentRole();
     void readerManagementFiltersRows();
+    void workerManagementRefreshesPersistedPersonnelChanges();
+    void workerManagementLimitsAdministratorEditing();
 };
 
 void PageWidgetsTest::dashboardUsesCurrentRole()
@@ -66,6 +70,92 @@ void PageWidgetsTest::readerManagementFiltersRows()
     search->setText(QStringLiteral("zhangsan"));
     QCOMPARE(table->rowCount(), 1);
     QCOMPARE(table->item(0, 0)->text(), QStringLiteral("1"));
+}
+
+void PageWidgetsTest::workerManagementRefreshesPersistedPersonnelChanges()
+{
+    InMemoryStore store;
+    Worker superAdmin; superAdmin.id = 10000; superAdmin.employeeNo = QStringLiteral("ADMIN-001");
+    superAdmin.name = QStringLiteral("系统管理员"); superAdmin.username = QStringLiteral("admin");
+    superAdmin.role = Library::WorkerRole::Administrator; superAdmin.isSuperAdmin = true;
+    store.workers.append(superAdmin);
+    Worker librarian; librarian.id = 10001; librarian.employeeNo = QStringLiteral("L-001");
+    librarian.name = QStringLiteral("馆员"); librarian.username = QStringLiteral("librarian");
+    librarian.role = Library::WorkerRole::Librarian; store.workers.append(librarian);
+
+    Library::Application::AuthApplicationService auth(store);
+    Library::Application::UserApplicationService service(store, store, auth);
+    WorkerManagementPage page(service);
+    Library::Session session;
+    session.authenticated = true;
+    session.userId = 10000;
+    session.username = QStringLiteral("admin");
+    session.role = Library::WorkerRole::Administrator;
+    session.isSuperAdmin = true;
+    page.setSession(session);
+
+    auto *table = page.findChild<QTableWidget *>(QStringLiteral("workerTable"));
+    QVERIFY(table);
+    QCOMPARE(table->rowCount(), 2);
+    table->selectRow(1);
+    auto *editButton = page.findChild<QPushButton *>(QStringLiteral("workerEditButton"));
+    QVERIFY(editButton);
+    QVERIFY(editButton->isEnabled());
+
+    auto updated = *service.findWorker(10001);
+    updated.name = QStringLiteral("馆员新名称");
+    updated.phone = QStringLiteral("13900000000");
+    QVERIFY(service.saveWorker(session, updated).ok);
+    page.refresh();
+
+    auto *nameItem = table->item(1, 2);
+    QVERIFY(nameItem);
+    QCOMPARE(nameItem->text(), QStringLiteral("馆员新名称"));
+    QCOMPARE(table->item(1, 3)->text(), QStringLiteral("13900000000"));
+    auto *detailTitle = page.findChild<QLabel *>(QStringLiteral("workerDetailTitle"));
+    QVERIFY(detailTitle);
+    QCOMPARE(detailTitle->text(), QStringLiteral("馆员新名称"));
+}
+
+void PageWidgetsTest::workerManagementLimitsAdministratorEditing()
+{
+    InMemoryStore store;
+    Worker superAdmin; superAdmin.id = 10000; superAdmin.employeeNo = QStringLiteral("ADMIN-001");
+    superAdmin.name = QStringLiteral("系统管理员"); superAdmin.username = QStringLiteral("admin");
+    superAdmin.role = Library::WorkerRole::Administrator; superAdmin.isSuperAdmin = true;
+    store.workers.append(superAdmin);
+    Worker regularAdmin; regularAdmin.id = 10002; regularAdmin.employeeNo = QStringLiteral("ADMIN-002");
+    regularAdmin.name = QStringLiteral("普通管理员"); regularAdmin.username = QStringLiteral("admin2");
+    regularAdmin.role = Library::WorkerRole::Administrator;
+    store.workers.append(regularAdmin);
+    Worker librarian; librarian.id = 10001; librarian.employeeNo = QStringLiteral("L-001");
+    librarian.name = QStringLiteral("馆员"); librarian.username = QStringLiteral("librarian");
+    librarian.role = Library::WorkerRole::Librarian; store.workers.append(librarian);
+
+    Library::Application::AuthApplicationService auth(store);
+    Library::Application::UserApplicationService service(store, store, auth);
+    WorkerManagementPage page(service);
+    Library::Session session;
+    session.authenticated = true;
+    session.userId = 10002;
+    session.username = QStringLiteral("admin2");
+    session.role = Library::WorkerRole::Administrator;
+    page.setSession(session);
+
+    auto *table = page.findChild<QTableWidget *>(QStringLiteral("workerTable"));
+    auto *editButton = page.findChild<QPushButton *>(QStringLiteral("workerEditButton"));
+    auto *addButton = page.findChild<QPushButton *>(QStringLiteral("workerAddButton"));
+    QVERIFY(table);
+    QVERIFY(editButton);
+    QVERIFY(addButton);
+    QVERIFY(addButton->isEnabled());
+
+    table->selectRow(0); // 初始超级管理员
+    QVERIFY(!editButton->isEnabled());
+    table->selectRow(1); // 当前普通管理员自身也不能在人员页修改管理员资料
+    QVERIFY(!editButton->isEnabled());
+    table->selectRow(2); // 馆员可由普通管理员维护
+    QVERIFY(editButton->isEnabled());
 }
 
 QTEST_MAIN(PageWidgetsTest)

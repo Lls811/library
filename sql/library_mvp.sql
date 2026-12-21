@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS users_profile (
 CREATE TABLE IF NOT EXISTS workers (
     user_id INT PRIMARY KEY,
     employee_no VARCHAR(40) NOT NULL UNIQUE,
+    is_super_admin TINYINT NOT NULL DEFAULT 0,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
@@ -165,14 +166,13 @@ WHERE NOT EXISTS (SELECT 1 FROM notices);
 INSERT IGNORE INTO roles(role_code, role_name) VALUES
     ('reader', '读者'),
     ('librarian', '馆员'),
-    ('administrator', '管理员'),
-    ('statistician', '统计员');
+    ('administrator', '管理员');
 
 INSERT IGNORE INTO permissions(permission_code, permission_name) VALUES
     ('borrow', '借阅图书'),
-    ('manage_books', '管理图书'),
+    ('manage_books', '管理图书与分类'),
     ('manage_readers', '管理读者'),
-    ('manage_workers', '管理馆员'),
+    ('manage_workers', '管理人员与系统配置'),
     ('view_statistics', '查看统计');
 
 INSERT IGNORE INTO role_permissions(role_code, permission_code) VALUES
@@ -180,12 +180,9 @@ INSERT IGNORE INTO role_permissions(role_code, permission_code) VALUES
     ('librarian', 'borrow'),
     ('librarian', 'manage_books'),
     ('librarian', 'manage_readers'),
-    ('administrator', 'borrow'),
-    ('administrator', 'manage_books'),
-    ('administrator', 'manage_readers'),
+    ('librarian', 'view_statistics'),
     ('administrator', 'manage_workers'),
-    ('administrator', 'view_statistics'),
-    ('statistician', 'view_statistics');
+    ('administrator', 'view_statistics');
 
 INSERT IGNORE INTO books
     (id, title, author, category, total, available, publisher)
@@ -194,16 +191,13 @@ VALUES
     (1002, 'C++ Primer', 'Stanley Lippman', '计算机', 6, 4, ''),
     (1003, '百年孤独', '加西亚·马尔克斯', '文学', 5, 5, '');
 
+-- 只注入实际拥有登录账号的读者（id=2 对应下方 users 表中的 reader 账号）。
 INSERT IGNORE INTO readers(id, name, type, phone) VALUES
-    (1, '张三', '本科生', '13800000001'),
-    (2, '李四', '研究生', '13800000002'),
-    (3, '王老师', '教师', '13800000003');
+    (2, '李四', '研究生', '13800000002');
 
 INSERT IGNORE INTO loans
     (id, reader_id, book_id, borrow_date, due_date, returned)
 VALUES
-    (1, 1, 1001, DATE_SUB(CURRENT_DATE, INTERVAL 5 DAY),
-     DATE_ADD(CURRENT_DATE, INTERVAL 25 DAY), 0),
     (2, 2, 1002, DATE_SUB(CURRENT_DATE, INTERVAL 40 DAY),
      DATE_SUB(CURRENT_DATE, INTERVAL 10 DAY), 0);
 
@@ -222,8 +216,9 @@ INSERT IGNORE INTO users_profile(id, name, phone) VALUES
     (2, '李四', '13800000002'),
     (10000, '系统管理员', '');
 
-INSERT IGNORE INTO workers(user_id, employee_no) VALUES
-    (10000, 'ADMIN-001');
+-- 初始超级管理员：权限类别为管理员，负责管理员账号管理。
+INSERT IGNORE INTO workers(user_id, employee_no, is_super_admin) VALUES
+    (10000, 'ADMIN-001', 1);
 
 INSERT IGNORE INTO user_roles(user_id, role_code) VALUES
     (2, 'reader'),

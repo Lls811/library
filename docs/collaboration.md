@@ -104,16 +104,16 @@ ctest --test-dir build --output-on-failure
 - `authapplicationservice_test`：登录、失败会话清理、基础权限；
 - `team1_book_service_test` / `team1_books_test`：图书服务、目录/详情页面；
 - `team2_circulation_test` / `team2_borrow_page_test`：借阅/预约服务与借阅页面；
-- `team3_users_test`：读者/馆员账号维护与密码；
+- `team3_users_test`：读者/馆员/管理员账号维护、超级管理员边界与密码；
 - `team4_statistics_test`：统计汇总、趋势、排行；
-- `page_widgets_test`：首页角色显示、读者管理页面。
+- `page_widgets_test`：首页角色显示、读者管理页面、人员管理页面刷新与权限显示。
 
 页面测试使用 `QT_QPA_PLATFORM=offscreen`，不依赖真实显示器。MySQL 集成测试默认关闭；需要时按 [database.md](./database.md) 启用并报告实际结果，不能把“跳过”写成“通过”。
 
 ### 5.2 测试编写约定
 
 - 服务层优先使用 `InMemoryStore`；验证错误传播时在 `FaultyStore` 注入失败并断言 `!result.ok`、`ErrorCode` 和消息语义，而不是只断言空列表。
-- 权限测试同时覆盖匿名、普通读者、馆员、管理员、统计员等相关角色；不要把“按钮禁用”当作授权测试。
+- 权限测试同时覆盖匿名、普通读者、馆员、普通管理员、初始超级管理员等角色；不要把“按钮禁用”当作授权测试。
 - 页面测试验证渲染、信号、空状态和错误提示；业务规则在应用服务测试中验证。
 - 新增持久化接口时同步更新内存仓储，避免测试与真实 MySQL 行为脱节；真实 MySQL 事务回归需要单独在配置环境执行并记录。
 

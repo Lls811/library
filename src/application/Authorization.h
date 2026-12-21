@@ -16,6 +16,9 @@ public:
     virtual bool canManageBooks(const Session &session) const = 0;
     virtual bool canManageReaders(const Session &session) const = 0;
     virtual bool canManageWorkers(const Session &session) const = 0;
+    virtual bool canManageAdministrators(const Session &session) const = 0;
+    virtual bool canManageWorker(const Session &session, const Worker &target) const = 0;
+    virtual bool canAssignWorkerRole(const Session &session, WorkerRole role) const = 0;
     virtual bool canViewStatistics(const Session &session) const = 0;
     virtual bool canActForReader(const Session &session, int readerId) const = 0;
 };

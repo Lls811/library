@@ -17,6 +17,7 @@ struct Session {
     QString displayName; // 用户显示名称。
     ClientType client = ClientType::User; // 当前使用的客户端类型，默认是用户端。
     WorkerRole role = WorkerRole::Reader; // 当前用户角色，默认是普通读者。
+    bool isSuperAdmin = false; // 初始超级管理员标记；权限类别仍为管理员
 };
 
 } // namespace Library

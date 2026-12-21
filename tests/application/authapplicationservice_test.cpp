@@ -100,10 +100,79 @@ private slots:
 
         QVERIFY(result.ok);
         QCOMPARE(repository.workerLoginCount, 1);
+        QVERIFY(!session.isSuperAdmin);
+        QVERIFY(!service.canManageBooks(session));
+        QVERIFY(!service.canManageReaders(session));
+        QVERIFY(service.canManageWorkers(session));
+        QVERIFY(!service.canManageAdministrators(session));
+        QVERIFY(service.canViewStatistics(session));
+        QVERIFY(!service.canActForReader(session, 42));
+
+        Worker administrator;
+        administrator.role = WorkerRole::Administrator;
+        QVERIFY(!service.canManageWorker(session, administrator));
+        Worker librarian;
+        librarian.role = WorkerRole::Librarian;
+        QVERIFY(service.canManageWorker(session, librarian));
+        QVERIFY(!service.canAssignWorkerRole(session, WorkerRole::Administrator));
+        QVERIFY(service.canAssignWorkerRole(session, WorkerRole::Librarian));
+    }
+
+    void librarianHandlesDailyBusinessWithoutStaffManagement()
+    {
+        FakeAuthenticationRepository repository;
+        repository.account.workerAccount = true;
+        auto &worker = repository.account.worker;
+        worker.id = 27;
+        worker.username = QStringLiteral("librarian");
+        worker.role = WorkerRole::Librarian;
+        worker.passwordSalt = Domain::AccountSecurity::createSalt();
+        worker.passwordHash =
+            Domain::AccountSecurity::hashPassword(QStringLiteral("secret"), worker.passwordSalt);
+
+        AuthApplicationService service(repository);
+        Session session;
+        const auto result = service.authenticate(QStringLiteral("librarian"),
+                                                 QStringLiteral("secret"), session);
+        QVERIFY(result.ok);
         QVERIFY(service.canManageBooks(session));
         QVERIFY(service.canManageReaders(session));
+        QVERIFY(!service.canManageWorkers(session));
+        QVERIFY(!service.canManageAdministrators(session));
+        QVERIFY(service.canViewStatistics(session));
+        QVERIFY(service.canActForReader(session, 42));
+        QVERIFY(!service.canActForReader(session, 0));
+    }
+
+    void initialSuperAdministratorManagesAdministrators()
+    {
+        FakeAuthenticationRepository repository;
+        repository.account.workerAccount = true;
+        auto &worker = repository.account.worker;
+        worker.id = 10000;
+        worker.username = QStringLiteral("admin");
+        worker.role = WorkerRole::Administrator;
+        worker.isSuperAdmin = true;
+        worker.passwordSalt = Domain::AccountSecurity::createSalt();
+        worker.passwordHash =
+            Domain::AccountSecurity::hashPassword(QStringLiteral("secret"), worker.passwordSalt);
+
+        AuthApplicationService service(repository);
+        Session session;
+        const auto result = service.authenticate(QStringLiteral("admin"),
+                                                 QStringLiteral("secret"), session);
+        QVERIFY(result.ok);
+        QVERIFY(session.isSuperAdmin);
+        QCOMPARE(session.role, WorkerRole::Administrator);
+        QVERIFY(service.canManageAdministrators(session));
         QVERIFY(service.canManageWorkers(session));
         QVERIFY(service.canViewStatistics(session));
+        QVERIFY(!service.canManageBooks(session));
+        QVERIFY(!service.canManageReaders(session));
+        QVERIFY(service.canAssignWorkerRole(session, WorkerRole::Administrator));
+        Worker otherAdmin;
+        otherAdmin.role = WorkerRole::Administrator;
+        QVERIFY(service.canManageWorker(session, otherAdmin));
     }
 
     void disabledReaderIsForbidden()

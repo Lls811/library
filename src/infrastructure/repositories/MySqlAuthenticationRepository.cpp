@@ -52,7 +52,7 @@ OperationResult MySqlAuthenticationRepository::findAccount(
     QSqlQuery workerQuery(*database);
     workerQuery.prepare(
         "SELECT u.id,w.employee_no,u.username,u.password_salt,u.password_hash,"
-        "u.enabled,u.last_login,ur.role_code,p.name,p.phone "
+        "u.enabled,u.last_login,ur.role_code,p.name,p.phone,w.is_super_admin "
         "FROM workers w JOIN users u ON u.id=w.user_id "
         "JOIN users_profile p ON p.id=u.id "
         "LEFT JOIN user_roles ur ON ur.user_id=u.id WHERE u.username=?");
@@ -72,12 +72,11 @@ OperationResult MySqlAuthenticationRepository::findAccount(
         worker.lastLoginDate = workerQuery.value(6).toDateTime().date();
         worker.name = workerQuery.value(8).toString();
         worker.phone = workerQuery.value(9).toString();
+        worker.isSuperAdmin = workerQuery.value(10).toBool();
         worker.role = WorkerRole::Librarian;
         const auto role = workerQuery.value(7).toString();
         if (role == QStringLiteral("administrator")) {
             worker.role = WorkerRole::Administrator;
-        } else if (role == QStringLiteral("statistician")) {
-            worker.role = WorkerRole::Statistician;
         }
         account.workerAccount = true;
         account.worker = worker;

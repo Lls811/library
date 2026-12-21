@@ -79,7 +79,7 @@ flowchart TB
 
     Window --> CommonTypes
     Pages --> CommonTypes
-    CommonTypes -.->|"Session 使用 WorkerRole"| Models
+    CommonTypes -.->|"Session 使用 WorkerRole"| Models!
 ```
 
 ### 图 2-1 解读
@@ -208,18 +208,25 @@ main.cpp ──▶ infrastructure + presentation（仅装配）
 
 | 能力 | 允许角色 | 典型用途 |
 |---|---|---|
-| `canManageBooks` | 馆员、管理员 | 图书/分类写操作、为读者办理借还/预约 |
-| `canManageReaders` | 馆员、管理员 | 读者账号新增、编辑、启停、黑名单、重置密码 |
-| `canManageWorkers` | 管理员 | 馆员账号维护、系统设置、公告维护、清空操作日志 |
-| `canViewStatistics` | 馆员、管理员、统计员 | 统计看板与统计查询 |
-| `canActForReader` | 读者本人；或馆员/管理员 | 借阅、归还、续借、预约与取消预约的数据归属 |
+| `canManageBooks` | 仅馆员 | 图书/分类写操作、为读者办理借还/预约 |
+| `canManageReaders` | 仅馆员 | 读者账号新增、编辑、启停、黑名单、重置密码 |
+| `canManageWorkers` | 管理员（含初始超级管理员） | 人员管理页面、系统设置、公告维护、清空操作日志 |
+| `canManageAdministrators` | 仅初始超级管理员 | 管理管理员账号、分配管理员角色 |
+| `canManageWorker` | 管理员；目标为管理员时仅初始超级管理员 | 普通管理员只可维护馆员账号 |
+| `canAssignWorkerRole` | 馆员角色由管理员分配；管理员角色仅初始超级管理员可分配 | 新增/编辑人员时的角色边界 |
+| `canViewStatistics` | 馆员、管理员 | 统计看板与统计查询 |
+| `canActForReader` | 读者本人；或馆员 | 借阅、归还、续借、预约与取消预约的数据归属 |
 
 授权规则：
 
 - 写操作在应用服务方法入口检查，未登录返回 `Unauthenticated`，已登录但无权限返回 `Forbidden`。
-- 读者修改本人密码、馆员修改本人密码允许自助；管理员可修改其他账号密码。
-- 管理员不能停用当前登录的馆员账号，该规则位于 `UserApplicationService`。
-- 读取授权状态由 `Session.authenticated` 与 `role` 决定；导航项和按钮显隐是交互体验，不是安全边界。
+- 角色集合仅保留 `Reader`、`Librarian`、`Administrator`；原统计员角色已移除，旧库统计员账号在迁移时转为馆员。
+- `Worker::isSuperAdmin` 与 `Session::isSuperAdmin` 标记初始超级管理员，其 `role` 仍为 `Administrator`，不新增独立角色；通过用户界面 CRUD 新建的任何管理员都不会自动获得该标记。
+- 普通管理员不能新增、编辑、启停或重置其他管理员账号，也不能把馆员提升为管理员；只能管理馆员。初始超级管理员负责管理员账号管理，但不能被降级或停用。
+- 管理员不具有图书、分类、读者、借阅和预约的办理权限；这些日常业务只由馆员办理，读者只办理本人业务。
+- 读者修改本人密码、馆员修改本人密码允许自助；超级管理员可修改其他账号密码；普通管理员不能修改其他管理员密码。
+- 不能停用当前登录账号，初始超级管理员不能降级或停用；这些规则位于 `UserApplicationService`。
+- 读取授权状态由 `Session.authenticated`、`role` 与 `isSuperAdmin` 决定；导航项和按钮显隐是交互体验，不是安全边界。
 - 权限仍是桌面应用进程内校验，没有独立的远程鉴权服务。
 
 ### 4.3 写结果与读结果
@@ -254,7 +261,7 @@ flowchart LR
 | 馆藏/统计 | `BookApplicationService::summary()`、`StatisticsApplicationService::summary/dailyBorrows/topBooks/topCategories` | 显示指标和图表 |
 | 公告/日志/图书/用户写操作 | 对应应用服务的写方法 + `Session` | 收集表单、显示结果、刷新页面 |
 
-`LoanApplicationService::searchLoans` 负责 `BorrowQuery.status` 的语义：`1` 借阅中、`2` 逾期、`3` 已归还、`4` 七天内到期；统计员无权查询借阅明细，读者查询会自动限定为本人。
+`LoanApplicationService::searchLoans` 负责 `BorrowQuery.status` 的语义：`1` 借阅中、`2` 逾期、`3` 已归还、`4` 七天内到期；仅馆员可查看全部借阅明细，读者查询会自动限定为本人，管理员无权查询或办理借阅。
 
 ### 4.5 借阅与预约的分层调用
 
@@ -333,6 +340,7 @@ sequenceDiagram
 | 认证与用户 | `AuthApplicationService`、`UserApplicationService` | `LoginPage`、`ReaderManagementPage`、`WorkerManagementPage` | `MySqlAuthenticationRepository`、`MySqlUserRepository` | `authapplicationservice_test`、`team3_users_test` |
 | 统计与系统运营 | `StatisticsApplicationService`、`SettingsApplicationService`、`NoticeApplicationService`、`AuditApplicationService` | `DashboardPage`、`StatisticsPage`、`SettingsPage`、`NoticesPage`、`AuditPage` | `MySqlStatisticsRepository`、`MySqlSettingsRepository`、`MySqlNoticeRepository`、`MySqlAuditRepository` | `team4_statistics_test`、`application_quality_test` |
 | 首页与通知 | `DashboardApplicationService`、`NotificationApplicationService` | `DashboardPage`、`MainWindow` 通知菜单/角标 | 使用 `IStatisticsRepository`、`ILoanRepository`、`INoticeRepository`、`IBookRepository` | `application_quality_test`、`page_widgets_test` |
+| 人员管理 | `UserApplicationService`、`AuthApplicationService` | `WorkerManagementPage`（图书管理页同款筛选/表格/详情/对话框模式） | `MySqlUserRepository`（`workers.is_super_admin`） | `team3_users_test`、`page_widgets_test` |
 | 跨层契约 | `Application::ServiceRegistry`、`Application::IAuthorizationService` | `MainWindow` | `Infrastructure::ApplicationServices` | `application_contracts_test`、`application_quality_test` |
 
 > 详细规则和维护边界见 [modules.md](./modules.md) 与 [collaboration.md](./collaboration.md)。

@@ -27,6 +27,9 @@ signals:
     void bookManagementRequested();
     void circulationManagementRequested();
     void readerManagementRequested();
+    void staffManagementRequested();
+    void settingsRequested();
+    void auditRequested();
     void bookSelected(int bookId, const QString &category);
 
 private:

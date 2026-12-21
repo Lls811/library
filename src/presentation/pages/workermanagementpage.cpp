@@ -1,257 +1,531 @@
 #include "presentation/pages/workermanagementpage.h"
 
-#include "application/UserApplicationService.h"
-#include "presentation/widgets/mainwindow_ui.h"
-
+#include <QBrush>
 #include <QComboBox>
-#include <QGridLayout>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
-#include <QStringList>
+#include <QSplitter>
 #include <QTableWidget>
 #include <QVBoxLayout>
-#include <algorithm>
+
+using Library::OperationResult;
+using Library::PageRequest;
+using Library::Worker;
+using Library::WorkerRole;
+using Library::Application::WorkerQuery;
+
+namespace {
+
+QPushButton *makeButton(const QString &text)
+{
+    auto *button = new QPushButton(text);
+    button->setMinimumHeight(30);
+    return button;
+}
+
+} // namespace
 
 WorkerManagementPage::WorkerManagementPage(
     Library::Application::UserApplicationService &service, QWidget *parent)
     : QWidget(parent), workerService(service)
 {
     auto *layout = new QVBoxLayout(this);
-    auto *title = new QLabel(QStringLiteral("馆员管理"));
-    title->setObjectName(QStringLiteral("pageTitle"));
-    layout->addWidget(title);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
 
-    auto *searchRow = new QHBoxLayout;
-    search = new QLineEdit;
-    search->setObjectName(QStringLiteral("workerSearch"));
-    search->setClearButtonEnabled(true);
-    search->setPlaceholderText(QStringLiteral("按工号、姓名、电话或账号搜索"));
-    searchRow->addWidget(search, 1);
-    layout->addLayout(searchRow);
+    // 第一行：搜索与筛选，交互形式与图书管理页保持一致。
+    auto *filters = new QHBoxLayout;
+    searchEdit = new QLineEdit;
+    searchEdit->setObjectName(QStringLiteral("workerSearch"));
+    searchEdit->setPlaceholderText(QStringLiteral("按工号、姓名、电话或账号搜索"));
+    searchEdit->setClearButtonEnabled(true);
 
-    auto *form = new QGridLayout;
-    form->setHorizontalSpacing(10);
-    form->setVerticalSpacing(8);
-    employeeNoEdit = new QLineEdit;
-    nameEdit = new QLineEdit;
-    phoneEdit = new QLineEdit;
-    usernameEdit = new QLineEdit;
-    passwordEdit = new QLineEdit;
-    roleEdit = new QComboBox;
-    passwordEdit->setEchoMode(QLineEdit::Password);
-    employeeNoEdit->setPlaceholderText(QStringLiteral("工号"));
-    nameEdit->setPlaceholderText(QStringLiteral("姓名"));
-    phoneEdit->setPlaceholderText(QStringLiteral("电话"));
-    usernameEdit->setPlaceholderText(QStringLiteral("登录账号"));
-    passwordEdit->setPlaceholderText(QStringLiteral("初始密码"));
-    roleEdit->addItem(QStringLiteral("馆员"),
-                      static_cast<int>(Library::WorkerRole::Librarian));
-    roleEdit->addItem(QStringLiteral("管理员"),
-                      static_cast<int>(Library::WorkerRole::Administrator));
-    roleEdit->addItem(QStringLiteral("统计员"),
-                      static_cast<int>(Library::WorkerRole::Statistician));
-    auto *add = MainWindowUi::createButton(QStringLiteral("新增馆员"));
-    form->addWidget(employeeNoEdit, 0, 0);
-    form->addWidget(nameEdit, 0, 1);
-    form->addWidget(phoneEdit, 0, 2);
-    form->addWidget(usernameEdit, 1, 0);
-    form->addWidget(passwordEdit, 1, 1);
-    form->addWidget(roleEdit, 1, 2);
-    layout->addLayout(form);
+    roleFilter = new QComboBox;
+    roleFilter->setObjectName(QStringLiteral("workerRoleFilter"));
+    roleFilter->setMinimumWidth(130);
+    roleFilter->addItem(QStringLiteral("全部角色"), -1);
+    roleFilter->addItem(QStringLiteral("馆员"), static_cast<int>(WorkerRole::Librarian));
+    roleFilter->addItem(QStringLiteral("管理员"), static_cast<int>(WorkerRole::Administrator));
 
+    statusFilter = new QComboBox;
+    statusFilter->setObjectName(QStringLiteral("workerStatusFilter"));
+    statusFilter->setMinimumWidth(120);
+    statusFilter->addItem(QStringLiteral("全部状态"), 0);
+    statusFilter->addItem(QStringLiteral("启用"), 1);
+    statusFilter->addItem(QStringLiteral("停用"), 2);
+
+    auto *queryButton = makeButton(QStringLiteral("查询"));
+    auto *refreshButton = makeButton(QStringLiteral("刷新"));
+
+    filters->addWidget(new QLabel(QStringLiteral("搜索")));
+    filters->addWidget(searchEdit, 1);
+    filters->addWidget(roleFilter);
+    filters->addWidget(statusFilter);
+    filters->addWidget(queryButton);
+    filters->addWidget(refreshButton);
+    layout->addLayout(filters);
+
+    // 第二行：人员汇总和写操作按钮。
     auto *actions = new QHBoxLayout;
-    actions->addWidget(add);
-    auto *edit = MainWindowUi::createButton(QStringLiteral("编辑"));
-    auto *enabled = MainWindowUi::createButton(QStringLiteral("启用/停用"));
-    auto *changePassword = MainWindowUi::createButton(QStringLiteral("修改密码"));
-    edit->setEnabled(false);
-    enabled->setEnabled(false);
-    changePassword->setEnabled(false);
-    actions->addWidget(edit);
-    actions->addWidget(enabled);
-    actions->addWidget(changePassword);
+    summaryLabel = new QLabel;
+    summaryLabel->setStyleSheet(QStringLiteral("color:#555555;"));
+
+    addButton = makeButton(QStringLiteral("新增人员"));
+    addButton->setObjectName(QStringLiteral("workerAddButton"));
+    editButton = makeButton(QStringLiteral("编辑"));
+    editButton->setObjectName(QStringLiteral("workerEditButton"));
+    enableButton = makeButton(QStringLiteral("启用"));
+    enableButton->setObjectName(QStringLiteral("workerEnableButton"));
+    disableButton = makeButton(QStringLiteral("停用"));
+    disableButton->setObjectName(QStringLiteral("workerDisableButton"));
+    passwordButton = makeButton(QStringLiteral("修改密码"));
+    passwordButton->setObjectName(QStringLiteral("workerPasswordButton"));
+
+    actions->addWidget(summaryLabel);
     actions->addStretch();
+    actions->addWidget(addButton);
+    actions->addWidget(editButton);
+    actions->addWidget(enableButton);
+    actions->addWidget(disableButton);
+    actions->addWidget(passwordButton);
     layout->addLayout(actions);
 
-    table = MainWindowUi::createTable(
-        {QStringLiteral("编号"), QStringLiteral("工号"), QStringLiteral("姓名"),
-         QStringLiteral("电话"), QStringLiteral("账号"), QStringLiteral("角色"),
-         QStringLiteral("状态"), QStringLiteral("最后登录")});
+    // 主体：左侧人员表格，右侧人员详情面板。
+    table = new QTableWidget;
     table->setObjectName(QStringLiteral("workerTable"));
-    layout->addWidget(table);
+    table->setColumnCount(8);
+    table->setHorizontalHeaderLabels({QStringLiteral("编号"), QStringLiteral("工号"),
+                                      QStringLiteral("姓名"), QStringLiteral("电话"),
+                                      QStringLiteral("账号"), QStringLiteral("角色"),
+                                      QStringLiteral("状态"), QStringLiteral("最后登录")});
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setAlternatingRowColors(true);
+    table->setMinimumWidth(620);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
 
-    connect(search, &QLineEdit::textChanged, this, &WorkerManagementPage::refresh);
-    connect(add, &QPushButton::clicked, this, &WorkerManagementPage::addWorker);
-    connect(edit, &QPushButton::clicked, this, &WorkerManagementPage::editWorker);
-    connect(enabled, &QPushButton::clicked, this, &WorkerManagementPage::toggleWorkerEnabled);
-    connect(changePassword, &QPushButton::clicked,
-            this, &WorkerManagementPage::changeWorkerPassword);
+    auto *details = new QGroupBox(QStringLiteral("人员详情"));
+    details->setObjectName(QStringLiteral("workerDetails"));
+    details->setMinimumWidth(270);
+    auto *detailsLayout = new QVBoxLayout(details);
+    detailsLayout->setSpacing(6);
+
+    detailTitle = new QLabel;
+    detailTitle->setObjectName(QStringLiteral("workerDetailTitle"));
+    detailTitle->setWordWrap(true);
+    detailTitle->setStyleSheet(QStringLiteral("font-size:17px;font-weight:600;color:#1f4e79;"));
+    detailEmployeeNo = new QLabel;
+    detailRole = new QLabel;
+    detailAccount = new QLabel;
+    detailPhone = new QLabel;
+    detailStatus = new QLabel;
+    detailLastLogin = new QLabel;
+    detailLastLogin->setWordWrap(true);
+    detailNote = new QLabel;
+    detailNote->setWordWrap(true);
+    detailNote->setStyleSheet(QStringLiteral("color:#666666;"));
+
+    detailsLayout->addWidget(detailTitle);
+    detailsLayout->addWidget(detailEmployeeNo);
+    detailsLayout->addWidget(detailRole);
+    detailsLayout->addWidget(detailAccount);
+    detailsLayout->addWidget(detailPhone);
+    detailsLayout->addWidget(detailStatus);
+    detailsLayout->addWidget(detailLastLogin);
+    detailsLayout->addWidget(detailNote);
+    detailsLayout->addStretch();
+
+    auto *splitter = new QSplitter(Qt::Horizontal);
+    splitter->addWidget(table);
+    splitter->addWidget(details);
+    splitter->setStretchFactor(0, 4);
+    splitter->setStretchFactor(1, 1);
+    splitter->setChildrenCollapsible(false);
+    splitter->setSizes(QList<int>{780, 270});
+    layout->addWidget(splitter, 1);
+
+    statusLabel = new QLabel;
+    statusLabel->setObjectName(QStringLiteral("workerStatusLabel"));
+    statusLabel->setStyleSheet(QStringLiteral("color:#1f6f3f;"));
+    layout->addWidget(statusLabel);
+
+    connect(queryButton, &QPushButton::clicked, this, &WorkerManagementPage::applyFilter);
+    connect(refreshButton, &QPushButton::clicked, this, &WorkerManagementPage::refresh);
+    connect(searchEdit, &QLineEdit::returnPressed, this, &WorkerManagementPage::applyFilter);
+    connect(roleFilter, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+            this, &WorkerManagementPage::applyFilter);
+    connect(statusFilter, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+            this, &WorkerManagementPage::applyFilter);
+    connect(addButton, &QPushButton::clicked, this, &WorkerManagementPage::addWorker);
+    connect(editButton, &QPushButton::clicked, this, &WorkerManagementPage::editWorker);
+    connect(enableButton, &QPushButton::clicked, this, &WorkerManagementPage::enableSelected);
+    connect(disableButton, &QPushButton::clicked, this, &WorkerManagementPage::disableSelected);
+    connect(passwordButton, &QPushButton::clicked, this, &WorkerManagementPage::changeWorkerPassword);
     connect(table, &QTableWidget::itemSelectionChanged, this,
-            [this, edit, enabled, changePassword] {
-        const bool selected = table->currentRow() >= 0;
-        edit->setEnabled(selected);
-        enabled->setEnabled(selected);
-        changePassword->setEnabled(selected);
+            &WorkerManagementPage::updateDetails);
+    connect(table, &QTableWidget::cellDoubleClicked, this, [this](int, int) {
+        if (editButton && editButton->isEnabled()) editWorker();
     });
+
     refresh();
-}
-
-std::optional<Library::Worker> WorkerManagementPage::selectedWorker()
-{
-    if (!table || table->currentRow() < 0 || !table->item(table->currentRow(), 0)) {
-        return std::nullopt;
-    }
-    return workerService.findWorker(table->item(table->currentRow(), 0)->text().toInt());
-}
-
-void WorkerManagementPage::refresh()
-{
-    if (!table) {
-        return;
-    }
-    table->setRowCount(0);
-    const auto workers = workerService.searchWorkers(
-        search->text().trimmed(),
-        Library::PageRequest{1, Library::PageRequest::MaximumPageSize});
-    if (!workers.ok) {
-        emit errorOccurred(workers.message);
-        return;
-    }
-    for (const auto &worker : workers.items) {
-        QString role;
-        switch (worker.role) {
-        case Library::WorkerRole::Administrator: role = QStringLiteral("管理员"); break;
-        case Library::WorkerRole::Statistician: role = QStringLiteral("统计员"); break;
-        case Library::WorkerRole::Librarian: role = QStringLiteral("馆员"); break;
-        case Library::WorkerRole::Reader: role = QStringLiteral("读者"); break;
-        }
-        const int row = table->rowCount();
-        table->insertRow(row);
-        MainWindowUi::setRow(table, row, {
-            QString::number(worker.id), worker.employeeNo, worker.name, worker.phone,
-            worker.username, role,
-            worker.enabled ? QStringLiteral("启用") : QStringLiteral("停用"),
-            worker.lastLoginDate.isValid()
-                ? worker.lastLoginDate.toString(QStringLiteral("yyyy-MM-dd"))
-                : QStringLiteral("从未登录")
-        });
-    }
 }
 
 void WorkerManagementPage::setSession(const Library::Session &currentSession)
 {
     session = currentSession;
+    refresh();
+}
+
+int WorkerManagementPage::selectedWorkerId() const
+{
+    if (table == nullptr || table->selectionModel() == nullptr
+        || table->selectionModel()->selectedRows().isEmpty()) {
+        return 0;
+    }
+    const int row = table->currentRow();
+    if (row < 0) return 0;
+    const auto *item = table->item(row, 0);
+    return item == nullptr ? 0 : item->data(Qt::UserRole).toInt();
+}
+
+std::optional<Worker> WorkerManagementPage::selectedWorker() const
+{
+    const int id = selectedWorkerId();
+    return id > 0 ? workerService.findWorker(id) : std::nullopt;
+}
+
+QString WorkerManagementPage::roleText(WorkerRole role) const
+{
+    switch (role) {
+    case WorkerRole::Administrator: return QStringLiteral("管理员");
+    case WorkerRole::Librarian: return QStringLiteral("馆员");
+    case WorkerRole::Reader: return QStringLiteral("读者");
+    }
+    return QStringLiteral("未知");
+}
+
+QString WorkerManagementPage::statusText(bool enabled) const
+{
+    return enabled ? QStringLiteral("启用") : QStringLiteral("停用");
+}
+
+void WorkerManagementPage::refresh()
+{
+    if (!table) return;
+
+    WorkerQuery query;
+    query.keyword = searchEdit ? searchEdit->text() : QString();
+    const int roleValue = roleFilter ? roleFilter->currentData().toInt() : -1;
+    if (roleValue >= 0) {
+        query.filterByRole = true;
+        query.role = static_cast<WorkerRole>(roleValue);
+    }
+    query.status = statusFilter ? statusFilter->currentData().toInt() : 0;
+
+    const int keepId = selectedWorkerId();
+    const auto found = workerService.searchWorkers(
+        query, PageRequest{1, PageRequest::MaximumPageSize});
+    if (!found.ok) {
+        statusLabel->setText(found.message);
+        return;
+    }
+    fillTable(found.items);
+    if (keepId > 0) focusWorker(keepId);
+    updateSummary();
+    updateDetails();
+    updateActionState();
+}
+
+void WorkerManagementPage::applyFilter()
+{
+    refresh();
+}
+
+void WorkerManagementPage::fillTable(const QList<Worker> &rows)
+{
+    table->setRowCount(0);
+    const QColor disabledColor(0x88, 0x88, 0x88);
+    for (const auto &worker : rows) {
+        const int row = table->rowCount();
+        table->insertRow(row);
+
+        auto *idItem = new QTableWidgetItem(QString::number(worker.id));
+        idItem->setData(Qt::UserRole, worker.id);
+        table->setItem(row, 0, idItem);
+        table->setItem(row, 1, new QTableWidgetItem(worker.employeeNo));
+        table->setItem(row, 2, new QTableWidgetItem(worker.name));
+        table->setItem(row, 3, new QTableWidgetItem(worker.phone));
+        table->setItem(row, 4, new QTableWidgetItem(worker.username));
+        table->setItem(row, 5, new QTableWidgetItem(roleText(worker.role)));
+        auto *stateItem = new QTableWidgetItem(statusText(worker.enabled));
+        stateItem->setTextAlignment(Qt::AlignCenter);
+        table->setItem(row, 6, stateItem);
+        table->setItem(row, 7, new QTableWidgetItem(
+            worker.lastLoginDate.isValid()
+                ? worker.lastLoginDate.toString(QStringLiteral("yyyy-MM-dd"))
+                : QStringLiteral("从未登录")));
+
+        if (!worker.enabled) {
+            for (int column = 0; column < table->columnCount(); ++column) {
+                if (auto *item = table->item(row, column)) {
+                    item->setForeground(QBrush(disabledColor));
+                }
+            }
+        }
+    }
+}
+
+void WorkerManagementPage::focusWorker(int workerId)
+{
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const auto *item = table->item(row, 0);
+        if (item != nullptr && item->data(Qt::UserRole).toInt() == workerId) {
+            table->selectRow(row);
+            updateDetails();
+            return;
+        }
+    }
+}
+
+void WorkerManagementPage::updateSummary()
+{
+    const auto result = workerService.workerSummary();
+    if (!result.ok) {
+        summaryLabel->setText(result.message);
+        return;
+    }
+    const auto &summary = result.items.first();
+    auto text = QStringLiteral("共 %1 人 · 启用 %2 人 · 馆员 %3 人 · 管理员 %4 人")
+                    .arg(summary.total)
+                    .arg(summary.enabled)
+                    .arg(summary.librarians)
+                    .arg(summary.administrators);
+    if (summary.superAdministrators > 0) {
+        text += QStringLiteral(" · 含初始超级管理员 %1 人").arg(summary.superAdministrators);
+    }
+    summaryLabel->setText(text);
+}
+
+void WorkerManagementPage::updateDetails()
+{
+    const auto selected = selectedWorker();
+    if (!selected) {
+        detailTitle->setText(QStringLiteral("未选择人员"));
+        detailEmployeeNo->setText(QStringLiteral("在左侧表格中选择一位人员查看详情。"));
+        detailRole->clear();
+        detailAccount->clear();
+        detailPhone->clear();
+        detailStatus->clear();
+        detailLastLogin->clear();
+        detailNote->clear();
+        updateActionState();
+        return;
+    }
+    const Worker &worker = *selected;
+    detailTitle->setText(worker.name.isEmpty() ? worker.username : worker.name);
+    detailEmployeeNo->setText(QStringLiteral("工号：%1")
+                                  .arg(worker.employeeNo.isEmpty() ? QStringLiteral("未填写")
+                                                                   : worker.employeeNo));
+    detailRole->setText(QStringLiteral("角色：%1%2")
+                            .arg(roleText(worker.role),
+                                 worker.isSuperAdmin ? QStringLiteral("（初始超级管理员）")
+                                                     : QString()));
+    detailAccount->setText(QStringLiteral("账号：%1").arg(worker.username));
+    detailPhone->setText(QStringLiteral("电话：%1")
+                             .arg(worker.phone.isEmpty() ? QStringLiteral("未填写") : worker.phone));
+    detailStatus->setText(QStringLiteral("状态：%1").arg(statusText(worker.enabled)));
+    detailLastLogin->setText(QStringLiteral("最后登录：%1")
+                                 .arg(worker.lastLoginDate.isValid()
+                                          ? worker.lastLoginDate.toString(QStringLiteral("yyyy-MM-dd"))
+                                          : QStringLiteral("从未登录")));
+    detailNote->setText(worker.isSuperAdmin
+                            ? QStringLiteral("初始超级管理员用于管理管理员账号，不能降级或停用。")
+                            : QStringLiteral("普通管理员仅可管理馆员；管理员账号由初始超级管理员维护。"));
+    updateActionState();
+}
+
+void WorkerManagementPage::updateActionState()
+{
+    const bool canManage = session.authenticated && workerService.canManageWorkers(session);
+    const auto selected = selectedWorker();
+    const bool hasSelection = selected.has_value();
+    const bool canModify = hasSelection && workerService.canManageWorker(session, *selected);
+    const bool selfPassword = hasSelection && session.authenticated
+                              && session.role != WorkerRole::Reader
+                              && selected->id == session.userId;
+
+    if (addButton) addButton->setEnabled(canManage);
+    if (editButton) editButton->setEnabled(canModify);
+    if (enableButton) enableButton->setEnabled(canModify && hasSelection && !selected->enabled);
+    if (disableButton) {
+        disableButton->setEnabled(canModify && hasSelection && selected->enabled
+                                  && selected->id != session.userId && !selected->isSuperAdmin);
+    }
+    if (passwordButton) passwordButton->setEnabled(canModify || selfPassword);
+}
+
+bool WorkerManagementPage::showWorkerDialog(Worker &worker, const QString &dialogTitle,
+                                            bool isNew, QString &password)
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(dialogTitle);
+    dialog.setMinimumWidth(420);
+    auto *form = new QFormLayout(&dialog);
+
+    auto *employeeNoEdit = new QLineEdit(worker.employeeNo);
+    employeeNoEdit->setPlaceholderText(QStringLiteral("例如：L-001"));
+    auto *nameEdit = new QLineEdit(worker.name);
+    auto *phoneEdit = new QLineEdit(worker.phone);
+    auto *usernameEdit = new QLineEdit(worker.username);
+    auto *passwordEdit = new QLineEdit;
+    passwordEdit->setEchoMode(QLineEdit::Password);
+    passwordEdit->setPlaceholderText(QStringLiteral("至少 5 个字符"));
+
+    auto *roleCombo = new QComboBox;
+    if (!isNew && worker.isSuperAdmin) {
+        roleCombo->addItem(QStringLiteral("管理员"), static_cast<int>(WorkerRole::Administrator));
+        roleCombo->setEnabled(false);
+    } else {
+        roleCombo->addItem(QStringLiteral("馆员"), static_cast<int>(WorkerRole::Librarian));
+        if (workerService.canManageAdministrators(session)) {
+            roleCombo->addItem(QStringLiteral("管理员"), static_cast<int>(WorkerRole::Administrator));
+        }
+        const int index = roleCombo->findData(static_cast<int>(worker.role));
+        if (index >= 0) roleCombo->setCurrentIndex(index);
+    }
+
+    form->addRow(QStringLiteral("工号"), employeeNoEdit);
+    form->addRow(QStringLiteral("姓名"), nameEdit);
+    form->addRow(QStringLiteral("电话"), phoneEdit);
+    form->addRow(QStringLiteral("登录账号"), usernameEdit);
+    if (isNew) form->addRow(QStringLiteral("初始密码"), passwordEdit);
+    form->addRow(QStringLiteral("角色"), roleCombo);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return false;
+
+    worker.employeeNo = employeeNoEdit->text();
+    worker.name = nameEdit->text();
+    worker.phone = phoneEdit->text();
+    worker.username = usernameEdit->text();
+    worker.role = static_cast<WorkerRole>(roleCombo->currentData().toInt());
+    password = passwordEdit->text();
+    return true;
+}
+
+void WorkerManagementPage::showResult(const OperationResult &result)
+{
+    statusLabel->setText(result.message);
+    if (!result.ok) emit errorOccurred(result.message);
 }
 
 void WorkerManagementPage::addWorker()
 {
-    Library::Worker worker;
-    worker.id = 0;
-    worker.employeeNo = employeeNoEdit->text().trimmed();
-    worker.name = nameEdit->text().trimmed();
-    worker.phone = phoneEdit->text().trimmed();
-    worker.username = usernameEdit->text().trimmed();
-    worker.role = static_cast<Library::WorkerRole>(roleEdit->currentData().toInt());
-    const auto result = workerService.createWorker(session, worker, passwordEdit->text());
-    if (!result.ok) {
-        emit errorOccurred(result.message);
-        return;
-    }
+    Worker worker;
+    worker.role = WorkerRole::Librarian;
+    QString password;
+    if (!showWorkerDialog(worker, QStringLiteral("新增人员"), true, password)) return;
+
+    const auto result = workerService.createWorker(session, worker, password);
+    showResult(result);
+    if (!result.ok) return;
+
     emit dataChanged();
-    employeeNoEdit->clear();
-    nameEdit->clear();
-    phoneEdit->clear();
-    usernameEdit->clear();
-    passwordEdit->clear();
     refresh();
+    const auto all = workerService.allWorkers();
+    if (all.ok) {
+        for (const auto &item : all.items) {
+            if (item.username.compare(worker.username.trimmed(), Qt::CaseInsensitive) == 0) {
+                focusWorker(item.id);
+                break;
+            }
+        }
+    }
 }
 
 void WorkerManagementPage::editWorker()
 {
-    auto worker = selectedWorker();
-    if (!worker) {
-        emit errorOccurred(QStringLiteral("请先选择馆员。"));
+    const int id = selectedWorkerId();
+    const auto current = id > 0 ? workerService.findWorker(id) : std::nullopt;
+    if (!current) {
+        emit errorOccurred(QStringLiteral("请先选择人员。"));
         return;
     }
-
-    bool accepted = false;
-    auto updated = *worker;
-    updated.employeeNo = QInputDialog::getText(
-        this, QStringLiteral("编辑馆员"), QStringLiteral("工号："),
-        QLineEdit::Normal, worker->employeeNo, &accepted);
-    if (!accepted) return;
-    updated.name = QInputDialog::getText(
-        this, QStringLiteral("编辑馆员"), QStringLiteral("姓名："),
-        QLineEdit::Normal, worker->name, &accepted);
-    if (!accepted) return;
-    updated.phone = QInputDialog::getText(
-        this, QStringLiteral("编辑馆员"), QStringLiteral("电话："),
-        QLineEdit::Normal, worker->phone, &accepted);
-    if (!accepted) return;
-    updated.username = QInputDialog::getText(
-        this, QStringLiteral("编辑馆员"), QStringLiteral("登录账号："),
-        QLineEdit::Normal, worker->username, &accepted);
-    if (!accepted) return;
-
-    const QStringList roles = {
-        QStringLiteral("馆员"), QStringLiteral("管理员"), QStringLiteral("统计员")
-    };
-    const int currentRole = worker->role == Library::WorkerRole::Administrator
-                                ? 1
-                                : worker->role == Library::WorkerRole::Statistician ? 2 : 0;
-    const auto role = QInputDialog::getItem(
-        this, QStringLiteral("编辑馆员"), QStringLiteral("角色："),
-        roles, currentRole, false, &accepted);
-    if (!accepted) return;
-    updated.role = role == QStringLiteral("管理员") ? Library::WorkerRole::Administrator
-                    : role == QStringLiteral("统计员") ? Library::WorkerRole::Statistician
-                                                      : Library::WorkerRole::Librarian;
+    Worker updated = *current;
+    QString ignored;
+    if (!showWorkerDialog(updated, QStringLiteral("编辑人员"), false, ignored)) return;
 
     const auto result = workerService.saveWorker(session, updated);
-    if (!result.ok) {
-        emit errorOccurred(result.message);
-        return;
-    }
+    showResult(result);
+    if (!result.ok) return;
+
     emit dataChanged();
     refresh();
+    focusWorker(id);
 }
 
-void WorkerManagementPage::toggleWorkerEnabled()
+void WorkerManagementPage::enableSelected()
 {
-    auto worker = selectedWorker();
+    const auto worker = selectedWorker();
     if (!worker) {
-        emit errorOccurred(QStringLiteral("请先选择馆员。"));
+        emit errorOccurred(QStringLiteral("请先选择人员。"));
         return;
     }
-    const auto result = workerService.setWorkerEnabled(session, worker->id, !worker->enabled);
-    if (!result.ok) {
-        emit errorOccurred(result.message);
-    } else {
-        emit dataChanged();
-    }
+    const auto result = workerService.setWorkerEnabled(session, worker->id, true);
+    showResult(result);
+    if (!result.ok) return;
+    emit dataChanged();
     refresh();
+    focusWorker(worker->id);
+}
+
+void WorkerManagementPage::disableSelected()
+{
+    const auto worker = selectedWorker();
+    if (!worker) {
+        emit errorOccurred(QStringLiteral("请先选择人员。"));
+        return;
+    }
+    const auto result = workerService.setWorkerEnabled(session, worker->id, false);
+    showResult(result);
+    if (!result.ok) return;
+    emit dataChanged();
+    refresh();
+    focusWorker(worker->id);
 }
 
 void WorkerManagementPage::changeWorkerPassword()
 {
-    auto worker = selectedWorker();
+    const auto worker = selectedWorker();
     if (!worker) {
-        emit errorOccurred(QStringLiteral("请先选择馆员。"));
+        emit errorOccurred(QStringLiteral("请先选择人员。"));
         return;
     }
     bool accepted = false;
-    const auto value = QInputDialog::getText(
-        this, QStringLiteral("修改馆员密码"),
+    const auto password = QInputDialog::getText(
+        this, QStringLiteral("修改人员密码"),
         QStringLiteral("新密码（至少 5 个字符）："),
         QLineEdit::Password, {}, &accepted);
     if (!accepted) return;
-    const auto result = workerService.changeWorkerPassword(session, worker->id, value);
-    if (!result.ok) {
-        emit errorOccurred(result.message);
-    } else {
-        emit dataChanged();
-    }
+    const auto result = workerService.changeWorkerPassword(session, worker->id, password);
+    showResult(result);
+    if (!result.ok) return;
+    emit dataChanged();
+    refresh();
+    focusWorker(worker->id);
 }

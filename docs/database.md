@@ -10,11 +10,11 @@
 mysql -u root -p < sql\library_mvp.sql
 ```
 
-[`sql/library_mvp.sql`](../sql/library_mvp.sql) 会创建数据库、业务表、权限目录和演示数据。脚本包含 `INSERT IGNORE`，不会覆盖相同主键的已有数据；脚本末尾保留了创建专用应用账号的注释示例，请替换为唯一强密码后执行。应用账号至少需要目标数据库的 CRUD，以及首次迁移所需的 `CREATE`、`ALTER`、`INDEX` 权限。
+[`sql/library_mvp.sql`](../sql/library_mvp.sql) 会创建数据库、业务表、权限目录和演示数据；只注入实际拥有登录账号的人员（读者 `id=2`、初始超级管理员 `id=10000`）。脚本包含 `INSERT IGNORE`，不会覆盖相同主键的已有数据；脚本末尾保留了创建专用应用账号的注释示例，请替换为唯一强密码后执行。应用账号至少需要目标数据库的 CRUD，以及首次迁移所需的 `CREATE`、`ALTER`、`INDEX` 权限。
 
 初始化演示账号仅用于本地开发：
 
-- 管理员：`admin` / `admin`
+- 初始超级管理员：`admin` / `admin`（`workers.is_super_admin=1`，角色类别为管理员）
 - 读者：`reader` / `123456`
 
 数据库账号与应用登录账号是两套凭证；首次使用后应立即修改演示账号密码。
@@ -53,8 +53,8 @@ Start-Process -FilePath (Join-Path $base "bin\mysqld.exe") `
 | 数据域 | 表 | 主要职责 |
 |---|---|---|
 | 图书目录 | `books`、`kinds` | 图书元数据、总册数/可借册数、ISBN、出版社、详情、封面、位置、标签、下架状态；分类编码、名称、说明、启用状态 |
-| 账号与资料 | `users`、`users_profile`、`readers`、`workers` | 登录名、密码盐/哈希、启用/黑名单、最后登录；读者资料与馆员工号/角色信息 |
-| 角色权限 | `roles`、`permissions`、`user_roles`、`role_permissions` | 角色目录、权限目录及关联；当前角色为读者、馆员、管理员、统计员 |
+| 账号与资料 | `users`、`users_profile`、`readers`、`workers` | 登录名、密码盐/哈希、启用/黑名单、最后登录；读者资料与馆员工号/角色信息；`workers.is_super_admin` 标记初始超级管理员 |
+| 角色权限 | `roles`、`permissions`、`user_roles`、`role_permissions` | 角色目录、权限目录及关联；当前角色为读者、馆员、管理员（含初始超级管理员） |
 | 借阅与预约 | `loans`、`reservations` | 借阅/应还/归还日期、归还状态、续借次数；预约状态和到书日期 |
 | 系统运营 | `system_settings`、`notices`、`audit_logs` | 开放时间、借阅规则、公告内容/发布状态、操作日志（应用层保留最近 500 条） |
 | 客户端同步 | `data_revisions` | 记录 `core`、`settings`、`notices`、`audit` 四个数据域的版本号 |
@@ -92,9 +92,11 @@ erDiagram
 - `CREATE TABLE IF NOT EXISTS` 创建核心业务表、账号/角色权限表、系统设置/公告/日志表和 `data_revisions`；
 - 为旧库补齐图书详情列、`archived`、`loans.renew_count` 等字段；
 - 检查并补齐借阅/预约外键；旧库中存在指向不存在读者或图书的孤立记录时迁移会失败并返回数据库错误，需要先备份和修复数据；
-- 将旧库中尚未登记的非空图书分类导入 `kinds`，并初始化角色/权限目录与数据版本行。
+- 将旧库中尚未登记的非空图书分类导入 `kinds`，并初始化角色/权限目录与数据版本行；
+- 补齐 `workers.is_super_admin` 列；旧库统计员账号转为馆员并移除 `statistician` 角色及其权限映射；管理员权限收紧为人员/系统管理与统计查看，馆员保留图书/读者/借阅权限；
+- 首次安装/旧库升级时确保存在初始超级管理员：已有管理员则提升其中一个（优先 `admin`）为 `is_super_admin=1`，否则自动创建 `admin/admin`（角色 `administrator`、超级管理员标记）并写入系统管理员资料。
 
-初始化 SQL 与启动迁移职责不同：SQL 负责创建数据库和可直接登录的示例数据；`MigrationManager` 负责兼容旧库结构。空数据库不会自动生成管理员账号。
+初始化 SQL 与启动迁移职责不同：SQL 负责创建数据库和可直接登录的示例数据；`MigrationManager` 负责兼容旧库结构和首次安装的初始超级管理员保障。空数据库启动迁移后也会得到初始超级管理员账号，仍应在首次登录后修改默认密码。
 
 ## 5. 事务与并发
 

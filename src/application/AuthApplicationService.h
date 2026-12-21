@@ -19,6 +19,9 @@ public:
     bool canManageBooks(const Session &session) const override;
     bool canManageReaders(const Session &session) const override;
     bool canManageWorkers(const Session &session) const override;
+    bool canManageAdministrators(const Session &session) const override;
+    bool canManageWorker(const Session &session, const Worker &target) const override;
+    bool canAssignWorkerRole(const Session &session, WorkerRole role) const override;
     bool canViewStatistics(const Session &session) const override;
     bool canActForReader(const Session &session, int readerId) const override;
 

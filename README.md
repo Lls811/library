@@ -44,6 +44,7 @@ ctest --test-dir build --output-on-failure
 | [业务模块说明](./docs/modules.md) | 图书/借阅/用户/统计等模块的页面、服务、仓储、业务规则和测试清单 |
 | [开发与协作指南](./docs/collaboration.md) | 责任域、接口变更流程、Git/PR 规范、评审清单、验证门槛、交接模板和完成定义 |
 | [答辩与演示指南](./docs/project_presentation.md) | 演示准备、推荐展示流程、讲解重点和常见问题 |
+| [源码阅读与架构速览](./docs/code_reading_guide.md) | 目录结构说明、模块/类关系图、启动流程图、按源码安排的阅读路线 |
 | [数据库初始化 SQL](./sql/library_mvp.sql) | 建库、建表、权限目录与演示数据 |
 
 ## 项目结构

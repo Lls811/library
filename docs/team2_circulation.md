@@ -3,16 +3,16 @@
 ## 一、模块定位
 
 借阅模块负责把「读者」和「图书」关联起来：借书、还书、续借、预约、逾期判断和库存同步。
-它只读写 `loans` / `reservations` 两张表和 `MainWindow` 持有的 `books` / `loans` / `reservations`
-内存列表，不改动图书、读者、统计等其它模块的内部实现。
+它只读写 `loans` / `reservations` 两张表，不改动其他模块的内部实现。
 
 日常写入通过数据库业务事务完成：
 
 ```
 BorrowPage（页面）
-    -> BorrowService（编排操作）
-    -> LibraryDatabase（锁定并校验数据库状态，事务写入）
-    -> 提交成功后刷新内存工作数据和页面
+    -> LoanApplicationService（编排操作）
+    -> ILoanRepository / IReservationRepository（仓储接口）
+    -> MySqlLoanRepository / MySqlReservationRepository（MySQL 事务写入）
+    -> 提交成功后刷新数据库查询结果和页面
 ```
 
 页面不写 SQL，服务不弹窗、不读 `QSettings`；数据库事务是借阅库存和状态的权威来源。
@@ -21,10 +21,10 @@ BorrowPage（页面）
 
 | 文件 | 作用 |
 |---|---|
-| `include/team2_circulation/borrowservice.h` | `BorrowService`、`BorrowRules`、`BorrowQuery`、`LoanView` |
-| `src/team2_circulation/borrowservice.cpp` | 借/还/续借/预约/取消/查询/逾期罚金 |
-| `include/team2_circulation/borrowpage.h` | `BorrowPage` 借阅管理页 |
-| `src/team2_circulation/borrowpage.cpp` | 借阅记录、预约队列两个页签 |
+| `src/application/LoanApplicationService.h` | `LoanApplicationService`、`BorrowRules`、`BorrowQuery`、`LoanView` |
+| `src/application/LoanApplicationService.cpp` | 借/还/续借/预约/取消/查询/逾期罚金 |
+| `src/presentation/pages/borrowpage.h` | `BorrowPage` 借阅管理页 |
+| `src/presentation/pages/borrowpage.cpp` | 借阅记录、预约队列两个页签 |
 | `tests/team2_circulation/borrow_service_test.cpp` | 服务层单元测试（14 个用例） |
 | `tests/team2_circulation/borrow_page_test.cpp` | 页面测试（9 个用例，offscreen） |
 | `sql/team2_circulation.sql` | `reservations` 建表 + `loans.renew_count` 升级 |
@@ -124,7 +124,7 @@ struct Reservation {
 - `reservations` 表：`id`、`reader_id`、`book_id`、`created_date`、`state`、`ready_date`，外加两个索引；
 - `loans` 增加 `renew_count`：MySQL 8 不支持 `ADD COLUMN IF NOT EXISTS`，脚本先查
   `information_schema` 再决定是否 `ALTER`；
-- 应用启动时 `LibraryDatabase::createSchema()` 也会补建表、补列，旧库无需手工迁移。
+- 应用启动时 `MigrationManager::migrate()` 也会补建表、补列，旧库无需手工迁移。
 
 借阅、归还、续借、预约和取消预约均有独立的数据库事务入口；版本递增与业务记录同事务提交。
 预约编号在核心事务锁保护下生成。全量 `saveAll()` 不用于日常借阅写入。

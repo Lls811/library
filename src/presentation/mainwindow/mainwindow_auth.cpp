@@ -1,0 +1,117 @@
+#include "presentation/mainwindow/mainwindow.h"
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QStackedWidget>
+#include <QStatusBar>
+#include <QToolButton>
+#include <QDateTime>
+
+void MainWindow::login()
+{
+    if (!dataLoaded) {
+        error("无法登录：数据库连接或数据加载失败。请检查数据库配置和启动状态。");
+        return;
+    }
+
+    const auto user = loginPage->username().trimmed();
+    const auto pass = loginPage->password();
+    Library::Session session;
+    const auto authentication =
+        services.authService.authenticate(user, pass, session);
+    if (!authentication.ok) {
+        error(authentication.message);
+        return;
+    }
+
+    appContext.setSession(session);
+    audit(QStringLiteral("登录"), session.username);
+
+    buildMainPage();
+    profileButton->setText(session.displayName.isEmpty()
+                                ? session.username
+                                : session.displayName);
+    const QString libraryLabel = QStringLiteral("我的图书馆");
+    navigation->item(1)->setData(Qt::UserRole, libraryLabel);
+    navigation->item(1)->setData(Qt::AccessibleTextRole, libraryLabel);
+    navigation->item(1)->setToolTip(libraryLabel);
+    if (navigation->width() >= 100) {
+        navigation->item(1)->setText(libraryLabel);
+    }
+    navigation->item(0)->setHidden(false);
+    navigation->item(1)->setHidden(session.role != Library::WorkerRole::Reader);
+    navigation->item(2)->setHidden(false);
+    navigation->item(3)->setHidden(!services.authService.canManageBooks(session));
+    navigation->item(4)->setHidden(!services.authService.canManageBooks(session));
+    navigation->item(5)->setHidden(!services.authService.canManageBooks(session));
+    navigation->item(6)->setHidden(!services.authService.canManageReaders(session));
+    navigation->item(7)->setHidden(!services.authService.canManageWorkers(session));
+    navigation->item(8)->setHidden(!services.authService.canViewStatistics(session));
+    navigation->item(9)->setHidden(!services.authService.canManageWorkers(session));
+    navigation->item(10)->setHidden(!services.authService.canManageWorkers(session));
+    navigation->item(11)->setHidden(!services.authService.canManageWorkers(session));
+    const bool readerSession = session.role == Library::WorkerRole::Reader;
+    detailPage->setBorrowAllowed(
+        readerSession || services.authService.canManageBooks(session));
+    bookManagementPage->setManagementEnabled(
+        services.authService.canManageBooks(session));
+    kindPage->setManagementEnabled(services.authService.canManageBooks(session));
+    // 借阅页按角色切换“本人视图/馆员视图”，读者只能给自己借书和预约。
+    borrowPage->setSession(session);
+    bookManagementPage->setSession(session);
+    kindPage->setSession(session);
+    readerManagementPage->setSession(session);
+    workerManagementPage->setSession(session);
+    statisticsPage->setSession(session);
+    settingsPage->setSession(session);
+    noticesPage->setSession(session);
+    auditPage->setSession(session);
+    refreshLoans();
+    refreshNotifications();
+    navigation->setCurrentRow(0);
+    mainContent->setCurrentIndex(0);
+    pages->setCurrentIndex(1);
+}
+
+void MainWindow::logout()
+{
+    audit(QStringLiteral("退出登录"), appContext.session().username);
+    appContext.logout();
+    loginPage->clearInputs();
+    pages->setCurrentIndex(0);
+}
+
+void MainWindow::changeOwnPassword()
+{
+    const auto session = appContext.session();
+    bool accepted = false;
+    const auto currentPassword = QInputDialog::getText(
+        this, "修改本人密码", "当前密码：", QLineEdit::Password, {}, &accepted);
+    if (!accepted) return;
+    const auto newPassword = QInputDialog::getText(
+        this, "修改本人密码", "新密码（至少 5 个字符）：",
+        QLineEdit::Password, {}, &accepted);
+    if (!accepted) return;
+
+    const auto verified =
+        services.authService.verifyPassword(session, currentPassword);
+    if (!verified.ok) {
+        error(verified.message);
+        return;
+    }
+
+    Library::OperationResult result;
+    if (session.role == Library::WorkerRole::Reader) {
+        result = services.userService.changeReaderPassword(session, session.userId, newPassword);
+    } else {
+        result = services.userService.changeWorkerPassword(session, session.userId, newPassword);
+    }
+
+    if (!result.ok) {
+        error(result.message);
+    } else {
+        statusBar()->showMessage(QStringLiteral("密码修改成功。"), 5000);
+    }
+}

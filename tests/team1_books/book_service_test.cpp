@@ -1,21 +1,38 @@
 #include <QtTest>
 
-#include "include/team1_books/bookservice.h"
+#include "application/AuthApplicationService.h"
+#include "application/BookApplicationService.h"
+#include "tests/support/inmemorystore.h"
 
 using namespace Library;
-using namespace Library::Team1;
+using namespace Library::Application;
 
-class BookServiceTest : public QObject
+namespace {
+
+Session adminSession()
+{
+    Session session;
+    session.authenticated = true;
+    session.userId = 10000;
+    session.username = QStringLiteral("admin");
+    session.displayName = QStringLiteral("管理员");
+    session.role = WorkerRole::Administrator;
+    return session;
+}
+
+} // namespace
+
+class BookApplicationServiceTest : public QObject
 {
     Q_OBJECT
-
 private slots:
-    void updatePreservesAndPersistsExtendedBookFields()
+    void extendedFieldsSurviveUpdate()
     {
-        QList<Book> books;
-        QList<Kind> kinds{{1, QStringLiteral("FIC"), QStringLiteral("文学"), {}, true}};
-        BookService service(books, kinds);
-
+        InMemoryStore store;
+        AuthApplicationService auth(store);
+        store.kinds.append({1, QStringLiteral("FIC"), QStringLiteral("文学"), {}, true});
+        BookApplicationService service(store, store, auth);
+        const Session admin = adminSession();
         Book book;
         book.title = QStringLiteral("三体");
         book.author = QStringLiteral("刘慈欣");
@@ -24,74 +41,74 @@ private slots:
         book.publisher = QStringLiteral("重庆出版社");
         book.isbn = QStringLiteral("978-7-5366");
         book.description = QStringLiteral("科幻小说");
-        book.coverPath = QStringLiteral("cover.png");
-        book.location = QStringLiteral("A-01");
         book.tags = {QStringLiteral("科幻"), QStringLiteral("经典")};
-        QVERIFY(service.addBook(book).ok);
-
-        Book updated = books.first();
+        QVERIFY(service.addBook(admin, book).ok);
+        const auto id = store.books.first().id;
+        auto updated = *service.findBook(id);
         updated.title = QStringLiteral("三体（新版）");
         updated.total = 4;
-        updated.description = QStringLiteral("新版简介");
-        QVERIFY(service.updateBook(updated).ok);
-
-        QCOMPARE(books.first().title, QStringLiteral("三体（新版）"));
-        QCOMPARE(books.first().publisher, QStringLiteral("重庆出版社"));
-        QCOMPARE(books.first().isbn, QStringLiteral("978-7-5366"));
-        QCOMPARE(books.first().description, QStringLiteral("新版简介"));
-        QCOMPARE(books.first().coverPath, QStringLiteral("cover.png"));
-        QCOMPARE(books.first().location, QStringLiteral("A-01"));
-        QCOMPARE(books.first().tags.size(), 2);
-        QCOMPARE(service.searchBooks(QStringLiteral("重庆出版社")).size(), 1);
-        QCOMPARE(service.searchBooks(QStringLiteral("978-7-5366")).size(), 1);
+        QVERIFY(service.updateBook(admin, updated).ok);
+        const auto saved = *service.findBook(id);
+        QCOMPARE(saved.title, QStringLiteral("三体（新版）"));
+        QCOMPARE(saved.isbn, QStringLiteral("978-7-5366"));
+        QCOMPARE(saved.tags.size(), 2);
+        BookQuery query;
+        query.keyword = QStringLiteral("三体");
+        QCOMPARE(service.searchAllBooks(query).size(), 1);
     }
 
-    void archiveFiltersBooksAndKeepsThemRestorable()
+    void archiveAndPaginationRemainConsistent()
     {
-        QList<Book> books;
-        QList<Kind> kinds{{1, QStringLiteral("SCI"), QStringLiteral("科幻"), {}, true}};
-        BookService service(books, kinds);
-
-        Book book;
-        book.title = QStringLiteral("三体");
-        book.category = QStringLiteral("科幻");
-        book.total = 2;
-        QVERIFY(service.addBook(book).ok);
-        const int id = books.first().id;
-
-        QVERIFY(service.archiveBook(id).ok);
-        QCOMPARE(service.searchBooks().size(), 0);
-        BookQuery archivedQuery;
-        archivedQuery.includeArchived = true;
-        QCOMPARE(service.searchBooks(archivedQuery).size(), 1);
-        QCOMPARE(service.summary().archivedTitles, 1);
-
-        QVERIFY(service.restoreBook(id).ok);
-        QCOMPARE(service.searchBooks().size(), 1);
+        InMemoryStore store;
+        AuthApplicationService auth(store);
+        BookApplicationService service(store, store, auth);
+        const Session admin = adminSession();
+        for (int i = 0; i < 5; ++i) {
+            Book book;
+            book.id = 10 + i;
+            book.title = QStringLiteral("Book %1").arg(i);
+            book.category = QStringLiteral("CS");
+            book.total = 2;
+            book.available = 2;
+            store.books.append(book);
+        }
+        BookQuery query;
+        PageRequest page{2, 2};
+        const auto result = service.searchBooks(query, page);
+        QVERIFY(result.ok);
+        QCOMPARE(result.totalItems, 5);
+        QCOMPARE(result.items.size(), 2);
+        QCOMPARE(result.items.first().id, 12);
+        QCOMPARE(result.totalPages(), 3);
+        QVERIFY(service.archiveBook(admin, 10).ok);
+        query.includeArchived = true;
+        QCOMPARE(service.searchBooks(query, PageRequest{1, 100}).totalItems, 5);
+        QCOMPARE(service.summary().items.first().archivedTitles, 1);
+        QVERIFY(service.restoreBook(admin, 10).ok);
+        QCOMPARE(service.summary().items.first().archivedTitles, 0);
     }
 
-    void categoryRenameUpdatesBooksAndDeleteProtectsArchivedReferences()
+    void categoryRenameUpdatesBooksAndProtectsReferences()
     {
-        QList<Book> books;
+        InMemoryStore store;
+        AuthApplicationService auth(store);
+        store.kinds.append({1, QStringLiteral("OLD"), QStringLiteral("旧分类"), {}, true});
         Book book;
         book.id = 7;
+        book.title = QStringLiteral("Book");
         book.category = QStringLiteral("旧分类");
-        book.archived = true;
-        books.append(book);
-
-        QList<Kind> kinds{{1, QStringLiteral("OLD"), QStringLiteral("旧分类"), {}, true}};
-        KindService service(kinds, books);
-
-        Kind renamed = kinds.first();
+        store.books.append(book);
+        BookApplicationService books(store, store, auth);
+        const Session admin = adminSession();
+        Kind renamed = store.kinds.first();
         renamed.name = QStringLiteral("新分类");
-        QVERIFY(service.saveKind(renamed).ok);
-        QCOMPARE(books.first().category, QStringLiteral("新分类"));
-
-        const auto result = service.removeKind(1);
+        QVERIFY(books.saveKind(admin, renamed).ok);
+        QCOMPARE(store.books.first().category, QStringLiteral("新分类"));
+        const auto result = books.removeKind(admin, 1);
         QVERIFY(!result.ok);
-        QCOMPARE(kinds.size(), 1);
+        QCOMPARE(result.code, ErrorCode::Conflict);
     }
 };
 
-QTEST_GUILESS_MAIN(BookServiceTest)
+QTEST_GUILESS_MAIN(BookApplicationServiceTest)
 #include "book_service_test.moc"

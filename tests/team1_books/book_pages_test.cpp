@@ -1,7 +1,7 @@
 #include <QtTest>
 
-#include "include/team1_books/bookdetailpage.h"
-#include "include/team1_books/bookspage.h"
+#include "presentation/pages/bookdetailpage.h"
+#include "presentation/pages/bookspage.h"
 
 #include <QComboBox>
 #include <QLabel>
@@ -20,7 +20,7 @@ private slots:
             {1, QStringLiteral("三体"), QStringLiteral("刘慈欣"), QStringLiteral("科幻"), 4, 2},
             {2, QStringLiteral("百年孤独"), QStringLiteral("马尔克斯"), QStringLiteral("文学"), 3, 3}
         };
-        Library::Team1::BooksPage page(books);
+        Library::Presentation::BooksPage page(books);
         auto *list = page.findChild<QListWidget *>(QStringLiteral("bookCatalog"));
 
         QVERIFY(list);
@@ -29,7 +29,7 @@ private slots:
         QCOMPARE(list->count(), 1);
         QCOMPARE(list->item(0)->data(Qt::UserRole).toInt(), 2);
         books.removeAt(1);
-        page.refresh();
+        page.setBooks(books);
         QCOMPARE(list->count(), 1);
         QCOMPARE(list->item(0)->data(Qt::UserRole).toInt(), 1);
     }
@@ -41,7 +41,7 @@ private slots:
         book.archived = true;
         QList<Book> books{book};
 
-        Library::Team1::BooksPage catalog(books);
+        Library::Presentation::BooksPage catalog(books);
         auto *list = catalog.findChild<QListWidget *>(QStringLiteral("bookCatalog"));
         auto *emptyState = catalog.findChild<QLabel *>(QStringLiteral("emptyState"));
         auto *clearFilters = catalog.findChild<QPushButton *>(
@@ -53,7 +53,7 @@ private slots:
         QCOMPARE(emptyState->text(), QStringLiteral("当前没有可浏览的图书"));
         QVERIFY(clearFilters->isHidden());
 
-        Library::Team1::BookDetailPage detail(books);
+        Library::Presentation::BookDetailPage detail(books);
         QVERIFY(!detail.showBook(1));
     }
 
@@ -63,7 +63,7 @@ private slots:
         book.publisher = QStringLiteral("测试出版社");
         book.isbn = QStringLiteral("978-7-0000");
         QList<Book> books{book};
-        Library::Team1::BooksPage page(books);
+        Library::Presentation::BooksPage page(books);
         auto *search = page.findChild<QLineEdit *>();
         auto *list = page.findChild<QListWidget *>(QStringLiteral("bookCatalog"));
 
@@ -84,7 +84,7 @@ private slots:
             {1, QStringLiteral("可借书"), QStringLiteral("作者"), QStringLiteral("文学"), 2, 1},
             {2, QStringLiteral("借出书"), QStringLiteral("作者"), QStringLiteral("科幻"), 1, 0}
         };
-        Library::Team1::BooksPage page(books);
+        Library::Presentation::BooksPage page(books);
         auto *list = page.findChild<QListWidget *>(QStringLiteral("bookCatalog"));
         auto *availability = page.findChild<QComboBox *>(QStringLiteral("availabilityFilter"));
         auto *search = page.findChild<QLineEdit *>();
@@ -117,7 +117,7 @@ private slots:
         book.isbn = QStringLiteral("978-7-5366-9293-0");
         book.description = QStringLiteral("科幻小说简介");
         QList<Book> books{book};
-        Library::Team1::BookDetailPage page(books);
+        Library::Presentation::BookDetailPage page(books);
 
         QVERIFY(page.showBook(7));
         auto *title = page.findChild<QLabel *>(QStringLiteral("bookTitle"));
@@ -140,7 +140,7 @@ private slots:
         QVERIFY(!borrow->isEnabled());
         QVERIFY(reserve->isEnabled());
         QVERIFY(!reserve->isHidden());
-        QSignalSpy relatedSpy(&page, &Library::Team1::BookDetailPage::relatedBooksRequested);
+        QSignalSpy relatedSpy(&page, &Library::Presentation::BookDetailPage::relatedBooksRequested);
         authorBooks->click();
         QCOMPARE(relatedSpy.takeFirst().at(0).toString(), QStringLiteral("刘慈欣"));
         publisherBooks->click();
@@ -154,7 +154,7 @@ private slots:
         QList<Book> books{
             {3, QStringLiteral("有库存"), QStringLiteral("作者"), QStringLiteral("分类"), 2, 1}
         };
-        Library::Team1::BookDetailPage page(books);
+        Library::Presentation::BookDetailPage page(books);
         auto *borrow = page.findChild<QPushButton *>(QStringLiteral("primaryButton"));
 
         QVERIFY(page.showBook(3));

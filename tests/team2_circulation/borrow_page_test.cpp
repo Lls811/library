@@ -8,35 +8,31 @@
 #include <QTableWidget>
 #include <QTabWidget>
 
-#include "include/team2_circulation/borrowpage.h"
+#include "application/AuthApplicationService.h"
+#include "presentation/pages/borrowpage.h"
+#include "tests/support/inmemorystore.h"
 
 using namespace Library;
-using namespace Library::Team2;
+using namespace Library::Presentation;
+using namespace Library::Application;
 
 namespace {
 
 struct PageEnv {
-    QList<Book> books;
-    QList<Loan> loans;
-    QList<Reservation> reservations;
-    QList<Reader> readers;
-    BorrowService service{books, loans, reservations, readers};
+    InMemoryStore store;
+    AuthApplicationService auth{store};
+    LoanApplicationService service{store, store, store, store, auth};
 
     PageEnv()
     {
-        books.append({1001, QStringLiteral("软件工程导论"), QStringLiteral("张海藩"),
-                      QStringLiteral("计算机"), 3, 2});
-        books.append({1002, QStringLiteral("C++ Primer"), QStringLiteral("Stanley Lippman"),
-                      QStringLiteral("计算机"), 1, 0});
-
-        readers.append({1, QStringLiteral("张三"), QStringLiteral("本科生"), {}});
-        readers.append({2, QStringLiteral("李四"), QStringLiteral("研究生"), {}});
-        readers.append({3, QStringLiteral("王五"), QStringLiteral("本科生"), {}});
-
+        store.books.append({1001, QStringLiteral("\u8f6f\u4ef6\u5de5\u7a0b\u5bfc\u8bba"), QStringLiteral("\u5f20\u6d77\u85e9"), QStringLiteral("\u8ba1\u7b97\u673a"), 3, 2});
+        store.books.append({1002, QStringLiteral("C++ Primer"), QStringLiteral("Stanley Lippman"), QStringLiteral("\u8ba1\u7b97\u673a"), 1, 0});
+        store.readers.append({1, QStringLiteral("\u5f20\u4e09"), QStringLiteral("\u672c\u79d1\u751f"), {}});
+        store.readers.append({2, QStringLiteral("\u674e\u56db"), QStringLiteral("\u7814\u7a76\u751f"), {}});
+        store.readers.append({3, QStringLiteral("\u738b\u4e94"), QStringLiteral("\u672c\u79d1\u751f"), {}});
         service.setToday(QDate(2026, 3, 10));
-        // 张三的借阅已逾期 10 天，李四的借阅仍在借阅期内。
-        loans.append({1, 1001, QDate(2026, 1, 1), QDate(2026, 2, 28), {}, false, 0});
-        loans.append({2, 1001, QDate(2026, 3, 1), QDate(2026, 4, 1), {}, false, 0});
+        store.loans.append({1, 1001, QDate(2026, 1, 1), QDate(2026, 2, 28), {}, false, 0});
+        store.loans.append({2, 1001, QDate(2026, 3, 1), QDate(2026, 4, 1), {}, false, 0});
     }
 };
 
@@ -146,7 +142,7 @@ private slots:
     void upcomingFilterOnlyShowsLoansDueWithinSevenDays()
     {
         PageEnv env;
-        env.loans.append({1, 1002, QDate(2026, 3, 1), QDate(2026, 3, 15), {}, false, 0});
+        env.store.loans.append({1, 1002, QDate(2026, 3, 1), QDate(2026, 3, 15), {}, false, 0});
         BorrowPage page(env.service);
         page.setSession(makeSession(Library::WorkerRole::Reader, 1));
 
@@ -160,7 +156,7 @@ private slots:
     void readerLibraryShowsPersonalStatsAndReturnedBooks()
     {
         PageEnv env;
-        env.loans.append({1, 1002, QDate(2026, 2, 20), QDate(2026, 3, 5),
+        env.store.loans.append({1, 1002, QDate(2026, 2, 20), QDate(2026, 3, 5),
                           QDate(2026, 3, 4), true, 0});
         BorrowPage page(env.service);
         page.setSession(makeSession(Library::WorkerRole::Reader, 1));
@@ -224,7 +220,7 @@ private slots:
 
         QVERIFY(result.ok);
         QCOMPARE(spy.count(), 1);
-        QCOMPARE(env.books.at(0).available, 1);
+        QCOMPARE(env.store.books.at(0).available, 1);
 
         auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
         QCOMPARE(table->rowCount(), 3);
@@ -241,7 +237,7 @@ private slots:
 
         QVERIFY(!result.ok);
         QCOMPARE(spy.count(), 0);
-        QCOMPARE(env.books.at(0).available, 2);
+        QCOMPARE(env.store.books.at(0).available, 2);
     }
 };
 

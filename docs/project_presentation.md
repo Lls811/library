@@ -20,12 +20,12 @@
 
 | 层次 | 主要职责 | 代表内容 |
 |---|---|---|
-| 界面层 | 接收输入、呈现结果、按角色显示页面 | Qt 页面、主窗口导航、表格和表单 |
-| 服务层 | 实现搜索、校验和业务操作 | `BookService`、`BorrowService`、`UserService`、`StatisticsService` |
-| 数据访问层 | 连接 MySQL、读写数据、管理事务和迁移 | `LibraryDatabase` |
-| 公共模型与接口 | 统一业务数据结构和模块之间的调用约定 | `Book`、`Loan`、`Session`、`IBorrowService` 等 |
+| 界面层 | 接收输入、呈现结果、按角色显示页面 | `src/presentation/`：Qt 页面、主窗口导航、表格和表单 |
+| 应用层 | 用例编排、授权强制、DTO、查询结果和错误传播 | `src/application/`：图书/借阅/认证/用户/统计/设置/公告/日志/首页/通知应用服务，`Authorization.h`、`ApplicationServices.h`（ServiceRegistry）、`ports/` 仓储接口 |
+| 基础设施层 | MySQL 连接、事务、迁移、仓储实现与依赖装配 | `src/infrastructure/`：`mysql/`、`repositories/MySql*Repository`、`ApplicationServices` 组合根；对应独立构建目标 `library_infrastructure` |
+| 公共模型与接口 | 统一数据结构、结果和调用约定 | `src/domain/`：`Book.h`、`Loan.h`、`User.h`；`src/common/`：`ErrorCode`、`OperationResult`、`QueryResult`、`PageRequest`、`Session`、`DataRevisions`；`src/application/contracts/` |
 
-页面不直接写 SQL；模块通过公共接口和共享领域模型协作。主窗口负责创建页面、传递服务并接收“数据已变化”等信号，然后刷新相关视图。
+页面不直接写 SQL，也不依赖基础设施层；`src/main.cpp` 装配 `ApplicationServices` 后将 `Application::ServiceRegistry` 注入主窗口，数据版本监视器同样由组合根创建并通过信号通知窗口刷新。模块通过应用服务接口、授权端口、仓储端口和共享领域模型协作。
 
 主要业务模块如下：
 
@@ -84,13 +84,13 @@ users ── users_profile
 3. 设置 `LIBRARY_DB_HOST`、`LIBRARY_DB_PORT`、`LIBRARY_DB_NAME`、`LIBRARY_DB_USER` 和 `LIBRARY_DB_PASSWORD`，再启动应用。
 4. 应用以 QMYSQL 连接数据库，检查并创建业务表、版本表及缺失结构，再加载图书、用户、借阅和系统信息。
 
-`LibraryDatabase::createSchema()` 使用可重复执行的建表语句，并对旧数据库做增量升级，例如补齐图书详情/下架列、续借次数、分类及借阅/预约外键。旧图书分类会导入分类表。迁移如果遇到孤立外键记录等数据问题，会返回数据库错误，而不是悄悄略过。
+`MigrationManager::migrate()` 使用可重复执行的建表语句，并对旧数据库做增量升级，例如补齐图书详情/下架列、续借次数、分类及借阅/预约外键。旧图书分类会导入分类表。迁移如果遇到孤立外键记录等数据问题，会返回数据库错误，而不是悄悄略过。连接配置与生命周期由 `MySqlConnection` 管理，所有业务 SQL 位于独立的 MySQL 仓储实现中；`ApplicationServices` 作为组合根装配仓储与应用服务。
 
-首次连接时，系统设置、公告和日志服务还会把本机旧 `QSettings` 数据迁入数据库；迁移后 MySQL 是这些数据的运行时数据源。
+MySQL 是图书、账户、借阅、系统设置、公告和操作日志的运行时数据源。
 
 ### 4.2 事务与并发写入
 
-日常业务写入遵循“**先在数据库事务中校验并提交，成功后再更新内存数据和界面**”的顺序。例如借书时，系统在事务中验证读者/图书状态、库存和重复借阅，插入借阅记录并扣减库存；若操作失败，事务不提交，界面工作数据也不更新。
+日常业务写入遵循“**仓储在数据库事务中校验并提交，应用服务返回结果，页面重新查询展示**”的顺序。例如借书时，借阅仓储在事务中验证读者/图书状态、库存和重复借阅，插入借阅记录并扣减库存；若操作失败，事务回滚，页面不保留可变业务列表。
 
 借还、续借、预约、图书/分类修改以及读者/馆员资料更新都有对应的数据库写入入口。核心业务写入会锁定 `data_revisions` 中的核心版本行，并在同一事务中完成写入和版本递增；对编辑或删除已有资料的操作，还会检查操作开始时读到的记录，发现记录已被其他客户端修改时拒绝覆盖。
 
@@ -145,7 +145,7 @@ users ── users_profile
 | 管理员 | 馆员管理、系统设置、公告和操作日志，并具备图书/读者管理及统计权限 |
 | 统计员 | 查看统计信息，不进入读者/馆员管理及常规借阅办理页面 |
 
-当前角色菜单和业务入口由 Qt 应用按 `Session` 权限控制。用户管理说明指出，权限目前在应用界面层执行；这适用于当前单进程桌面应用的设计，但不等同于数据库服务器端的独立授权体系。部署时应把 MySQL 放在可信网络中，避免让不可信客户端直接访问数据库。
+登录凭证校验、账号状态检查、登录记录和角色权限策略由 `AuthApplicationService` 实现 `IAuthorizationService` 统一处理。图书、借阅、用户、设置、公告、日志等写操作都以 `Session` 作为显式操作者，在应用服务入口返回 `Unauthenticated` 或 `Forbidden`；Qt 页面根据同一权限策略显示导航和入口，仅作为交互层约束。权限仍在应用进程内执行，并不等同于数据库服务器端的独立授权体系。部署时应把 MySQL 放在可信网络中，避免让不可信客户端直接访问数据库。
 
 密码不会以明文存储：账号密码使用带随机盐的 **PBKDF2-HMAC-SHA256** 派生结果保存，当前迭代次数为 120,000。数据库密码通过环境变量配置；仓库中的 `admin/admin`、`reader/123456` 仅用于本地演示，首次使用后应立即更改，不应用于真实数据环境。
 
@@ -192,5 +192,7 @@ ctest --test-dir build --output-on-failure
 - [用户与馆员模块](./team3_users.md)
 - [统计与系统信息模块](./team4_statistics.md)
 - [数据库初始化 SQL](../sql/library_mvp.sql)
-- [数据库访问层接口](../include/database/librarydatabase.h)
-- [数据库访问层实现](../src/librarydatabase.cpp)
+- [仓储接口](../src/application/ports/Repositories.h)
+- [MySQL 连接](../src/infrastructure/mysql/MySqlConnection.h)
+- [MySQL 仓储实现](../src/infrastructure/repositories/MySqlRepositoryBase.h)
+- [应用服务组合根](../src/infrastructure/ApplicationServices.h)

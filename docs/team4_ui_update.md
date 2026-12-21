@@ -7,7 +7,7 @@
 
 ### 1. 统一界面规范（对应建议 1）
 
-新增 `include/team4_statistics/team4style.h`，四个页面共用：
+新增 `src/presentation/style/presentationstyle.h`，四个页面共用：
 
 - 主色 `#2563EB`、成功 `#047857`、危险 `#DC2626`；
 - 页面背景 `#F7F8FA`、卡片/表格白底、边框 `#E5E7EB`、圆角 6–8px；
@@ -49,25 +49,22 @@
 - 借还办理流程（队员 2）；
 - 读者/馆员管理页面（队员 3）。
 
-这些建议可以按同样的规范继续推进，`team4style.h` 里的颜色、按钮、表单规则可以直接复用。
+这些建议可以按同样的规范继续推进，`presentationstyle.h` 里的颜色、按钮、表单规则可以直接复用。
 
 ## 三、文件变更
 
 新增：
 
-- `include/team4_statistics/team4style.h`
+- `src/presentation/style/presentationstyle.h`
 
 修改：
 
-- `include/team4_statistics/statisticspage.h`、`src/team4_statistics/statisticspage.cpp`
-- `include/team4_statistics/settingspage.h`、`src/team4_statistics/settingspage.cpp`
-- `include/team4_statistics/noticespage.h`、`src/team4_statistics/noticespage.cpp`
-- `include/team4_statistics/auditpage.h`、`src/team4_statistics/auditpage.cpp`
+- `src/presentation/pages/statisticspage.h`、`src/presentation/pages/statisticspage.cpp`
+- `src/presentation/pages/settingspage.h`、`src/presentation/pages/settingspage.cpp`
+- `src/presentation/pages/noticespage.h`、`src/presentation/pages/noticespage.cpp`
+- `src/presentation/pages/auditpage.h`、`src/presentation/pages/auditpage.cpp`
 
-未改动：`statisticsservice.*`、`informationservice.*`、`mainwindow.*`、`CMakeLists.txt`。
-
-> `team4style.h` 是头文件，不加入 CMake 也能正常编译；若希望 IDE 里可见，可在
-> `PROJECT_SOURCES` 里补一行 `include/team4_statistics/team4style.h`。
+应用服务已统一归入 `src/application/`，组合根位于 `src/infrastructure/ApplicationServices.*`；页面由 `src/presentation/mainwindow/` 编排。
 
 ## 四、验证建议
 

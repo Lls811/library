@@ -4,7 +4,31 @@ Books Management System - 五人分工任务书
 
 图书浏览使用“目录 → 详情”流程，馆员通过独立的图书管理与分类管理页面维护数据；图书服务、旧数据库迁移和借阅历史保护说明见 [docs/team1_books.md](./docs/team1_books.md)。
 
-主窗口实现按职责拆分在 `src/mainwindow*.cpp`：`mainwindow.cpp` 负责启动、数据准备、主导航和页面集成；`mainwindow_auth.cpp` 负责登录会话；`mainwindow_books.cpp` 和 `mainwindow_circulation.cpp` 提供目录及借阅页刷新入口。读者与馆员页面位于 `src/team3_users/`，图书 CRUD 与分类职责位于 `src/team1_books/`。共享控件工厂位于 `src/mainwindow_ui.h`。
+## 当前代码结构
+
+代码按分层目录组织：
+
+```text
+src/
+├── common/          # 错误码、OperationResult、QueryResult、分页、会话与应用上下文
+├── domain/          # Book、Loan、User 等领域模型及密码安全策略
+├── application/     # 应用服务、授权端口、ServiceRegistry、contracts/dto/ports
+├── infrastructure/  # MySQL 仓储、连接/迁移/同步，以及组合根 ApplicationServices
+└── presentation/    # MainWindow、Qt 页面、控件和样式
+```
+
+构建目标按层拆分：`library_domain` → `library_application` → `library_infrastructure`，`library_core` 是供测试和桌面程序使用的接口聚合目标。`src/main.cpp` 负责创建基础设施组合根，并把 `Application::ServiceRegistry` 注入 `MainWindow`；表现层不直接依赖基础设施或 SQL。
+
+主窗口按职责拆分在 `src/presentation/mainwindow/`，只负责导航、页面编排和事件转发。读者与馆员页面位于 `src/presentation/pages/`，共享控件工厂位于 `src/presentation/widgets/mainwindow_ui.h`。
+
+架构约束：
+
+- 所有写操作以 `Session` 作为显式操作者，应用服务通过统一的 `IAuthorizationService` 强制校验授权。
+- 列表和分页查询统一返回 `QueryResult<T>`；仓储错误会通过 `ErrorCode` 和消息向上传播，多页数据使用 `loadAllPages` 完整加载。
+- 首页指标/推荐、通知范围/到期提醒、借阅筛选与概览由应用服务生成读模型，页面不直接读取原始业务集或重复实现规则。
+- MySQL 集成测试由 `LIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS` 控制，默认关闭。
+
+> 下文团队分工为历史任务说明，用于追溯功能需求；实际目录与类名以本节和当前 `src/` 结构为准。
 
 登录后可从右上角个人中心查看账号与身份并修改本人密码或退出登录。首页按读者/馆员角色展示相关概况和快捷入口；图书目录支持库存状态筛选及一键清除筛选，借阅列表支持组合筛选、可搜索选择框和所选记录操作。本版本不提供绑定手机号的修改功能。
 
@@ -71,7 +95,7 @@ MySQL 建库、示例数据导入和运行时连接配置请参阅 [docs/mysql_s
 最终交付：
   1. 图书管理页面。
   2. 分类管理页面。
-  3. BookService 和 KindService 实现。
+  3. BookApplicationService 实现（合并图书与分类职责）。
   4. 对应建表 SQL 和测试数据。
   5. 至少 3 个测试用例。
   6. 页面截图和模块说明。
@@ -99,7 +123,7 @@ MySQL 建库、示例数据导入和运行时连接配置请参阅 [docs/mysql_s
 
 最终交付：
   1. 借阅管理页面。
-  2. BorrowService 实现。
+  2. LoanApplicationService 实现。
   3. 借还书事务处理。
   4. 借阅和预约建表 SQL。
   5. 正常、逾期、无库存等测试用例。
@@ -132,7 +156,7 @@ MySQL 建库、示例数据导入和运行时连接配置请参阅 [docs/mysql_s
 最终交付：
   1. 读者管理页面。
   2. 馆员管理页面。
-  3. WorkerService 和用户服务实现。
+  3. UserApplicationService 与 AuthApplicationService 实现。
   4. 用户、角色和权限建表 SQL。
   5. 权限测试用例。
   6. 模块说明和页面截图。
@@ -164,7 +188,7 @@ MySQL 建库、示例数据导入和运行时连接配置请参阅 [docs/mysql_s
 最终交付：
   1. Manager 统计看板。
   2. 系统信息配置页面。
-  3. StatisticsService 和 InformationService 实现。
+  3. StatisticsApplicationService 与 SettingsApplicationService 实现。
   4. 统计、公告和日志相关 SQL。
   5. 统计数据测试用例。
   6. 图表截图和模块说明。
@@ -208,8 +232,10 @@ MySQL 建库、示例数据导入和运行时连接配置请参阅 [docs/mysql_s
 
 推荐目录：
   include/
-    common/                         # 队长维护，组员只读
-    database/                       # 数据库公共接口
+    application/                    # 应用服务、仓储接口、组合根
+    infrastructure/                 # MySQL 仓储实现、认证账户仓储
+    common/                         # 公共领域模型、DTO、错误码、分页与会话
+    database/                       # 连接、事务、迁移、修订号读取
     team1_books/                    # 队员 1 的头文件
     team2_circulation/              # 队员 2 的头文件
     team3_users/                    # 队员 3 的头文件

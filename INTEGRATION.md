@@ -1,194 +1,65 @@
-# 队员 4 模块接入说明（统计 / 系统设置 / 公告 / 操作日志）
+# 模块接入说明
 
-本目录是 team4 的完整实现，已经包含统计看板、系统设置、公告管理、操作日志四个页面。
-下面的改动就是 `repo_patch/` 里已经替你改好的内容，队长合并时照做即可。
+当前代码按 `common / domain / application / infrastructure / presentation` 分层组织。构建入口为根目录的 `CMakeLists.txt`：`library_domain`、`library_application`、`library_infrastructure` 分别编译领域层、应用层和基础设施层，`library_core` 是供测试与可执行目标使用的接口聚合库，`BooksManagementSystem` 是桌面可执行目标。
 
-## 一、文件
+## 目录与职责
 
-```
-include/team4_statistics/
-  statisticsservice.h      # 统计服务（替换原来的空壳）
-  informationservice.h     # 系统设置服务
-  statisticspage.h         # 统计看板 + 自绘趋势图
-  settingspage.h           # 系统设置页
-  noticespage.h            # 公告管理 + NoticeService
-  auditpage.h              # 操作日志 + AuditLogService
-
-src/team4_statistics/
-  statisticsservice.cpp
-  informationservice.cpp
-  statisticspage.cpp
-  settingspage.cpp
-  noticespage.cpp
-  auditpage.cpp
-
-tests/team4_statistics/statistics_test.cpp
-sql/team4_statistics.sql
-docs/team4_statistics.md
-```
-
-## 二、CMakeLists.txt
-
-`PROJECT_SOURCES` 追加：
-
-```cmake
-        include/team4_statistics/informationservice.h
-        include/team4_statistics/statisticspage.h
-        include/team4_statistics/settingspage.h
-        include/team4_statistics/noticespage.h
-        include/team4_statistics/auditpage.h
-        src/team4_statistics/statisticsservice.cpp
-        src/team4_statistics/informationservice.cpp
-        src/team4_statistics/statisticspage.cpp
-        src/team4_statistics/settingspage.cpp
-        src/team4_statistics/noticespage.cpp
-        src/team4_statistics/auditpage.cpp
+```text
+src/
+├── common/
+│   ├── ErrorCode.h / OperationResult.h
+│   ├── Pagination.h / QueryResult.h / DataRevisions.h
+│   └── Session.h / ApplicationContext.h
+├── domain/
+│   ├── Book.h          # Book、Kind
+│   ├── Loan.h          # Loan、ReservationState、Reservation
+│   ├── User.h          # Reader、Worker、WorkerRole
+│   └── AccountSecurity.h/.cpp
+├── application/
+│   ├── BookApplicationService.h/.cpp       # 图书 + 分类
+│   ├── LoanApplicationService.h/.cpp       # 借阅 + 预约规则
+│   ├── AuthApplicationService.h/.cpp       # 登录与权限判断
+│   ├── UserApplicationService.h/.cpp       # 读者与馆员账号维护
+│   ├── Authorization.h                     # 统一授权端口与拒绝规则
+│   ├── ApplicationServices.h               # ServiceRegistry 注入接口集合
+│   ├── StatisticsApplicationService.h/.cpp
+│   ├── SettingsApplicationService.h/.cpp
+│   ├── NoticeApplicationService.h/.cpp
+│   ├── AuditApplicationService.h/.cpp
+│   ├── DashboardApplicationService.h/.cpp  # 首页读模型聚合
+│   ├── NotificationApplicationService.h/.cpp # 通知范围与到期规则
+│   ├── contracts/ServiceContracts.h
+│   ├── dto/                                # Snapshot、Statistics、公告/日志记录等
+│   └── ports/Repositories.h
+├── infrastructure/
+│   ├── ApplicationServices.h/.cpp           # 组合根
+│   ├── mysql/                               # 连接、迁移、事务、版本、监视器
+│   └── repositories/                        # MySql*Repository 实现
+└── presentation/
+    ├── mainwindow/
+    ├── pages/
+    ├── widgets/
+    └── style/
 ```
 
-`if(BUILD_TESTING)` 追加：
+## 接入规则
 
-```cmake
-    add_executable(team4_statistics_test
-        tests/team4_statistics/statistics_test.cpp
-        src/team4_statistics/statisticsservice.cpp
-    )
-    target_include_directories(team4_statistics_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-    )
-    target_link_libraries(team4_statistics_test PRIVATE Qt${QT_VERSION_MAJOR}::Test)
-    add_test(NAME team4_statistics_test COMMAND team4_statistics_test)
+1. Qt 页面只包含 `presentation/`、`common/` 与 `application/` 服务头；`presentation/` 不包含 `infrastructure/` 或 SQL 头文件。
+2. `src/main.cpp` 是唯一组合根入口：创建 `Infrastructure::ApplicationServices`，完成初始化/版本读取后，把 `Application::ServiceRegistry` 和启动结果注入 `MainWindow`。数据库版本轮询线程也由 `main.cpp` 创建，并通过 Qt 信号转发到窗口槽。
+3. 应用服务通过 `application/ports/Repositories.h` 的接口访问数据。新增持久化能力时，先扩展端口，再在 `infrastructure/repositories/` 实现。
+4. 所有写操作以 `const Session &actor` 作为显式操作者；应用服务入口通过 `IAuthorizationService` / `requirePermission` 返回 `Unauthenticated` 或 `Forbidden`，页面显隐只是交互体验，不是授权边界。
+5. 所有列表/分页读操作返回 `QueryResult<T>`，同时携带 `ok / code / message / items / totalItems / request`；多页全量读取使用 `loadAllPages`，不再用空列表掩盖仓储失败，也不再在第一页静默截断。
+6. 首页指标、推荐排序、通知范围、借阅筛选/概览等规则由应用服务和 Snapshot DTO 计算；页面只渲染读模型、响应交互并发出刷新信号。
+7. 领域结构放在 `domain/`，公共结果/分页/查询结果/会话放在 `common/`，应用层输入输出结构放在 `application/dto/`。
+8. 所有源码包含路径以 `src/` 为根，例如 `#include "application/LoanApplicationService.h"`，不使用旧的 `include/` 或 `team*` 路径。
+9. 新增 `.cpp` 或带 `Q_OBJECT` 的页面头文件时，同步更新 `CMakeLists.txt` 中对应层目标；应用层不得反向依赖基础设施层。
+
+## 验证
+
+```powershell
+cmake -S . -B build
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure
 ```
 
-## 三、mainwindow.h
-
-include 区：
-
-```cpp
-#include "include/team4_statistics/auditpage.h"
-#include "include/team4_statistics/informationservice.h"
-#include "include/team4_statistics/noticespage.h"
-#include "include/team4_statistics/statisticsservice.h"
-```
-
-成员（放在 `books / loans / readers / workers` 之后）：
-
-```cpp
-    Library::Team4::StatisticsService statisticsService;
-    Library::Team4::InformationService informationService;
-    Library::Team4::NoticeService noticeService;
-    Library::Team4::AuditLogService auditLogService;
-```
-
-私有方法：
-
-```cpp
-    void audit(const QString &action, const QString &detail = {});
-```
-
-## 四、mainwindow.cpp
-
-1）include：
-
-```cpp
-#include "include/team4_statistics/auditpage.h"
-#include "include/team4_statistics/noticespage.h"
-#include "include/team4_statistics/settingspage.h"
-#include "include/team4_statistics/statisticspage.h"
-```
-
-2）构造函数初始化列表：
-
-```cpp
-    : QMainWindow(parent), userService(readers, workers), workerService(workers, readers),
-      statisticsService(books, loans, readers, workers)
-```
-
-3）`buildMainPage()` 使用侧边导航与 `QStackedWidget` 管理主页面。统计、设置、公告和日志仍作为独立 QWidget 页面加入页面栈；切换页面时刷新动态内容：
-
-```cpp
-    addPage(QStringLiteral("统计看板"),
-            new Library::Team4::StatisticsPage(&statisticsService));
-    addPage(QStringLiteral("系统设置"),
-            new Library::Team4::SettingsPage(&informationService));
-    addPage(QStringLiteral("公告管理"),
-            new Library::Team4::NoticesPage(&noticeService));
-    addPage(QStringLiteral("操作日志"),
-            new Library::Team4::AuditPage(&auditLogService));
-
-    connect(mainContent, &QStackedWidget::currentChanged, this, [this](int) {
-        if (auto *page = qobject_cast<Library::Team4::StatisticsPage *>(
-                mainContent->currentWidget())) {
-            page->refresh();
-        }
-        if (auto *page = qobject_cast<Library::Team4::NoticesPage *>(
-                mainContent->currentWidget())) {
-            page->refresh();
-        }
-        if (auto *page = qobject_cast<Library::Team4::AuditPage *>(
-                mainContent->currentWidget())) {
-            page->refresh();
-        }
-    });
-```
-
-4）`login()` 里按页面导航项控制权限（以下索引对应当前侧边栏页面顺序，角色可见范围应与 `Session` 权限保持一致）：
-
-```cpp
-    navigation->item(3)->setHidden(
-        session.role == Library::WorkerRole::Statistician);
-    navigation->item(4)->setHidden(!session.canManageReaders());
-    navigation->item(5)->setHidden(!session.canManageWorkers());
-    navigation->item(6)->setHidden(!session.canViewStatistics());
-    navigation->item(7)->setHidden(!session.canManageWorkers());
-    navigation->item(8)->setHidden(!session.canManageWorkers());
-    navigation->item(9)->setHidden(!session.canManageWorkers());
-```
-
-5）操作日志钩子：
-
-```cpp
-// login()：appContext.setSession(session); 之后
-    audit(QStringLiteral("登录"), session.username);
-
-// logout()：appContext.logout(); 之前
-    audit(QStringLiteral("退出登录"), appContext.session().username);
-
-// addBook()：books.append(...) 之后
-    audit(QStringLiteral("新增图书"), title.trimmed());
-
-// borrowBook()：--book->available; 之后
-    audit(QStringLiteral("借书"), readerName(readerId) + " -> " + bookTitle(bookId));
-
-// returnBook()：恢复库存之后
-    audit(QStringLiteral("还书"), readerName(loan->readerId) + " -> " + bookTitle(loan->bookId));
-
-// 文件末尾新增
-void MainWindow::audit(const QString &action, const QString &detail)
-{
-    auditLogService.record(appContext.session().displayName, action, detail);
-}
-```
-
-## 五、构建与验证
-
-```bash
-cmake -S . -B build -DCMAKE_PREFIX_PATH="你的 Qt 路径"
-cmake --build build --config Release
-ctest --test-dir build -R team4 --output-on-failure
-```
-
-先按 [MySQL 初始化说明](./docs/mysql_setup.md) 导入数据库种子数据并配置连接，再用数据库中初始化的 `admin/admin` 登录（首次登录后修改密码）：
-
-1. **统计看板**：7 个数字与图书/借阅数据一致，借书后刷新会变；
-2. **系统设置**：改借阅期限保存，重启后仍在；
-3. **公告管理**：新增/修改/下架/删除；
-4. **操作日志**：能看到登录、借书、还书、新增图书的记录；
-5. 用数据库中初始化的 `reader/123456` 登录，确认管理和统计页面按当前角色权限隐藏，首页与图书目录仍可访问；首次登录后修改密码。
-
-## 六、存储说明
-
-系统设置、公告和操作日志统一保存在 MySQL 的 `system_settings`、`notices`、
-`audit_logs` 表中。首次启动时会将当前 Windows 用户下已有的 `QSettings` 数据迁入数据库；
-迁移完成后以 MySQL 为唯一数据源。数据库表由应用启动时创建，也可使用
-`sql/team4_statistics.sql` 手动初始化。
+MySQL 集成测试继续由 `LIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS` 控制，默认关闭。

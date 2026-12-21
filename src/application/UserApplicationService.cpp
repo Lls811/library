@@ -1,0 +1,348 @@
+#include "application/UserApplicationService.h"
+
+#include "domain/AccountSecurity.h"
+
+namespace Library::Application {
+
+
+UserApplicationService::UserApplicationService(IReaderRepository &readers,
+                                               IUserRepository &users,
+                                               const IAuthorizationService &authorization)
+    : readers(readers), users(users), authorization(authorization)
+{
+}
+
+OperationResult UserApplicationService::requireReaderManager(const Session &actor) const
+{
+    return requirePermission(authorization.canManageReaders(actor), actor,
+                             QStringLiteral("当前账号无权管理读者账号。"));
+}
+
+OperationResult UserApplicationService::requireWorkerAdmin(const Session &actor) const
+{
+    return requirePermission(authorization.canManageWorkers(actor), actor,
+                             QStringLiteral("当前账号无权管理馆员账号。"));
+}
+
+OperationResult UserApplicationService::persist(const Reader &reader, bool isNew, const Reader *expected)
+{
+    return readers.save(reader, isNew, expected);
+}
+
+QueryResult<Reader> UserApplicationService::searchReaders(const QString &keyword,
+                                                          const PageRequest &page) const
+{
+    if (!page.isValid()) {
+        return QueryResult<Reader>::failure(QStringLiteral("分页参数无效。"), ErrorCode::Validation);
+    }
+    PageResult<Reader> result;
+    const auto loaded = readers.search(keyword, page, result);
+    if (!loaded.ok) return QueryResult<Reader>::failure(loaded);
+    return QueryResult<Reader>::success(result.items, page, result.totalItems);
+}
+
+QueryResult<Reader> UserApplicationService::allReaders(const QString &keyword) const
+{
+    return loadAllPages<Reader>([this, &keyword](const PageRequest &request,
+                                                PageResult<Reader> &page) {
+        return readers.search(keyword, request, page);
+    });
+}
+
+OperationResult UserApplicationService::saveReader(const Session &actor, const Reader &reader)
+{
+    if (const auto permitted = requireReaderManager(actor); !permitted.ok) return permitted;
+    if (reader.name.trimmed().isEmpty() || reader.username.trimmed().isEmpty()) {
+        return OperationResult::failure(QStringLiteral("姓名和登录账号不能为空。"), ErrorCode::Validation);
+    }
+    Reader existing; bool found = false;
+    if (const auto loaded = readers.findById(reader.id, existing, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("读者不存在。"), ErrorCode::NotFound);
+    bool usernameTaken = false;
+    if (const auto checked = users.usernameExists(reader.username.trimmed(), reader.id, usernameTaken); !checked.ok) return checked;
+    if (usernameTaken) return OperationResult::failure(QStringLiteral("登录账号已被使用。"), ErrorCode::Conflict);
+    auto updated = reader;
+    updated.name = updated.name.trimmed();
+    updated.username = updated.username.trimmed();
+    updated.passwordSalt = existing.passwordSalt;
+    updated.passwordHash = existing.passwordHash;
+    updated.lastLogin = existing.lastLogin;
+    if (const auto saved = persist(updated, false, &existing); !saved.ok) return saved;
+    return OperationResult::success(QStringLiteral("读者信息已更新。"));
+}
+
+OperationResult UserApplicationService::createReader(const Session &actor, Reader reader,
+                                                     const QString &password)
+{
+    if (const auto permitted = requireReaderManager(actor); !permitted.ok) return permitted;
+    if (reader.id <= 0) reader.id = nextReaderId();
+    if (reader.name.trimmed().isEmpty() || reader.username.trimmed().isEmpty()) {
+        return OperationResult::failure(QStringLiteral("读者编号、姓名和登录账号不能为空。"), ErrorCode::Validation);
+    }
+    if (!Domain::AccountSecurity::validPassword(password)) {
+        return OperationResult::failure(QStringLiteral("初始密码至少需要 5 个字符。"), ErrorCode::Validation);
+    }
+    bool usernameTaken = false;
+    if (const auto checked = users.usernameExists(reader.username.trimmed(), reader.id, usernameTaken); !checked.ok) return checked;
+    if (usernameTaken) return OperationResult::failure(QStringLiteral("登录账号已被使用。"), ErrorCode::Conflict);
+    Worker worker; bool workerFound = false;
+    if (const auto found = users.findWorkerById(reader.id, worker, workerFound); !found.ok) return found;
+    if (workerFound) return OperationResult::failure(QStringLiteral("用户编号已被占用。"), ErrorCode::Conflict);
+    Reader existing; bool readerFound = false;
+    if (const auto found = readers.findById(reader.id, existing, readerFound); !found.ok) return found;
+    if (readerFound) return OperationResult::failure(QStringLiteral("读者编号已存在。"), ErrorCode::Conflict);
+    reader.name = reader.name.trimmed();
+    reader.username = reader.username.trimmed();
+    reader.passwordSalt = Domain::AccountSecurity::createSalt();
+    reader.passwordHash = Domain::AccountSecurity::hashPassword(password, reader.passwordSalt);
+    if (const auto saved = persist(reader, true); !saved.ok) return saved;
+    return OperationResult::success(QStringLiteral("读者账号已创建。"));
+}
+
+OperationResult UserApplicationService::setReaderEnabled(const Session &actor, int readerId,
+                                                         bool enabled)
+{
+    if (const auto permitted = requireReaderManager(actor); !permitted.ok) return permitted;
+    Reader reader; bool found = false;
+    if (const auto loaded = readers.findById(readerId, reader, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("读者不存在。"), ErrorCode::NotFound);
+    const auto expected = reader;
+    reader.enabled = enabled;
+    if (const auto saved = persist(reader, false, &expected); !saved.ok) return saved;
+    return OperationResult::success(enabled ? QStringLiteral("读者账号已启用。") : QStringLiteral("读者账号已停用。"));
+}
+
+OperationResult UserApplicationService::setReaderBlacklisted(const Session &actor, int readerId,
+                                                             bool blacklisted)
+{
+    if (const auto permitted = requireReaderManager(actor); !permitted.ok) return permitted;
+    Reader reader; bool found = false;
+    if (const auto loaded = readers.findById(readerId, reader, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("读者不存在。"), ErrorCode::NotFound);
+    const auto expected = reader;
+    reader.blacklisted = blacklisted;
+    if (const auto saved = persist(reader, false, &expected); !saved.ok) return saved;
+    return OperationResult::success(blacklisted ? QStringLiteral("读者已加入黑名单。") : QStringLiteral("读者已移出黑名单。"));
+}
+
+OperationResult UserApplicationService::changeReaderPassword(const Session &actor, int readerId,
+                                                             const QString &password)
+{
+    const bool allowed = authorization.canManageReaders(actor)
+                         || (actor.authenticated && actor.role == WorkerRole::Reader
+                             && actor.userId == readerId);
+    if (const auto permitted = requirePermission(allowed, actor,
+                                                 QStringLiteral("当前账号无权修改该读者密码。"));
+        !permitted.ok) return permitted;
+    if (!Domain::AccountSecurity::validPassword(password)) {
+        return OperationResult::failure(QStringLiteral("密码至少需要 5 个字符。"), ErrorCode::Validation);
+    }
+    Reader reader; bool found = false;
+    if (const auto loaded = readers.findById(readerId, reader, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("读者不存在。"), ErrorCode::NotFound);
+    const auto expected = reader;
+    reader.passwordSalt = Domain::AccountSecurity::createSalt();
+    reader.passwordHash = Domain::AccountSecurity::hashPassword(password, reader.passwordSalt);
+    if (const auto saved = persist(reader, false, &expected); !saved.ok) return saved;
+    return OperationResult::success(QStringLiteral("读者密码已修改。"));
+}
+
+std::optional<Reader> UserApplicationService::findReader(int readerId) const
+{
+    Reader reader; bool found = false;
+    if (!readers.findById(readerId, reader, found).ok || !found) return std::nullopt;
+    return reader;
+}
+
+int UserApplicationService::nextReaderId() const
+{
+    int next = 1;
+    const auto readerList = allReaders();
+    if (readerList.ok) {
+        for (const auto &reader : readerList.items) next = qMax(next, reader.id + 1);
+    }
+    const auto workerList = allWorkers();
+    if (workerList.ok) {
+        for (const auto &worker : workerList.items) next = qMax(next, worker.id + 1);
+    }
+    return next;
+}
+
+OperationResult UserApplicationService::recordReaderLogin(int readerId, const QDateTime &dateTime)
+{
+    Reader reader; bool found = false;
+    if (const auto loaded = readers.findById(readerId, reader, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("读者不存在。"), ErrorCode::NotFound);
+    return readers.recordLogin(readerId, dateTime);
+}
+
+
+
+namespace {
+
+bool validStaffRole(WorkerRole role)
+{
+    return role == WorkerRole::Librarian || role == WorkerRole::Administrator
+           || role == WorkerRole::Statistician;
+}
+
+}
+
+OperationResult UserApplicationService::persist(const Worker &worker, bool isNew, const Worker *expected)
+{
+    return users.saveWorker(worker, isNew, expected);
+}
+
+QueryResult<Worker> UserApplicationService::allWorkers() const
+{
+    return loadAllPages<Worker>([this](const PageRequest &request, PageResult<Worker> &page) {
+        return users.searchWorkers({}, request, page);
+    });
+}
+
+QueryResult<Worker> UserApplicationService::searchWorkers(const QString &keyword,
+                                                          const PageRequest &page) const
+{
+    if (!page.isValid()) {
+        return QueryResult<Worker>::failure(QStringLiteral("分页参数无效。"), ErrorCode::Validation);
+    }
+    PageResult<Worker> result;
+    const auto loaded = users.searchWorkers(keyword, page, result);
+    if (!loaded.ok) return QueryResult<Worker>::failure(loaded);
+    return QueryResult<Worker>::success(result.items, page, result.totalItems);
+}
+
+OperationResult UserApplicationService::updateWorker(const Worker &existing, Worker updated,
+                                            const QString &successMessage)
+{
+    const auto saved = persist(updated, false, &existing);
+    if (!saved.ok) return saved;
+    return OperationResult::success(successMessage);
+}
+
+OperationResult UserApplicationService::saveWorker(const Session &actor, const Worker &worker)
+{
+    if (const auto permitted = requireWorkerAdmin(actor); !permitted.ok) return permitted;
+    if (worker.employeeNo.trimmed().isEmpty() || worker.name.trimmed().isEmpty()
+        || worker.username.trimmed().isEmpty()) {
+        return OperationResult::failure(QStringLiteral("工号、姓名和登录账号不能为空。"), ErrorCode::Validation);
+    }
+    if (!validStaffRole(worker.role)) {
+        return OperationResult::failure(QStringLiteral("请选择有效的馆员角色。"), ErrorCode::Validation);
+    }
+    Worker existing; bool found = false;
+    if (const auto loaded = users.findWorkerById(worker.id, existing, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("馆员不存在。"), ErrorCode::NotFound);
+    bool usernameTaken = false;
+    if (const auto checked = users.usernameExists(worker.username.trimmed(), worker.id, usernameTaken); !checked.ok) return checked;
+    if (usernameTaken) return OperationResult::failure(QStringLiteral("登录账号已被使用。"), ErrorCode::Conflict);
+    auto updated = worker;
+    updated.employeeNo = updated.employeeNo.trimmed();
+    updated.name = updated.name.trimmed();
+    updated.username = updated.username.trimmed();
+    updated.passwordSalt = existing.passwordSalt;
+    updated.passwordHash = existing.passwordHash;
+    updated.lastLoginDate = existing.lastLoginDate;
+    return updateWorker(existing, updated, QStringLiteral("馆员信息已更新。"));
+}
+
+OperationResult UserApplicationService::createWorker(const Session &actor, Worker worker,
+                                                     const QString &password)
+{
+    if (const auto permitted = requireWorkerAdmin(actor); !permitted.ok) return permitted;
+    if (worker.id <= 0) worker.id = nextWorkerId();
+    if (worker.employeeNo.trimmed().isEmpty() || worker.name.trimmed().isEmpty()
+        || worker.username.trimmed().isEmpty()) {
+        return OperationResult::failure(QStringLiteral("馆员编号、工号、姓名和登录账号不能为空。"), ErrorCode::Validation);
+    }
+    if (!validStaffRole(worker.role)) {
+        return OperationResult::failure(QStringLiteral("请选择有效的馆员角色。"), ErrorCode::Validation);
+    }
+    if (!Domain::AccountSecurity::validPassword(password)) {
+        return OperationResult::failure(QStringLiteral("初始密码至少需要 5 个字符。"), ErrorCode::Validation);
+    }
+    bool usernameTaken = false;
+    if (const auto checked = users.usernameExists(worker.username.trimmed(), worker.id, usernameTaken); !checked.ok) return checked;
+    if (usernameTaken) return OperationResult::failure(QStringLiteral("登录账号已被使用。"), ErrorCode::Conflict);
+    Worker existing; bool found = false;
+    if (const auto loaded = users.findWorkerById(worker.id, existing, found); !loaded.ok) return loaded;
+    if (found) return OperationResult::failure(QStringLiteral("用户编号已被占用。"), ErrorCode::Conflict);
+    worker.employeeNo = worker.employeeNo.trimmed();
+    worker.name = worker.name.trimmed();
+    worker.username = worker.username.trimmed();
+    worker.passwordSalt = Domain::AccountSecurity::createSalt();
+    worker.passwordHash = Domain::AccountSecurity::hashPassword(password, worker.passwordSalt);
+    if (const auto saved = persist(worker, true); !saved.ok) return saved;
+    return OperationResult::success(QStringLiteral("馆员账号已创建。"));
+}
+
+OperationResult UserApplicationService::disableWorker(const Session &actor, int workerId)
+{
+    return setWorkerEnabled(actor, workerId, false);
+}
+
+OperationResult UserApplicationService::setWorkerEnabled(const Session &actor, int workerId,
+                                                         bool enabled)
+{
+    if (const auto permitted = requireWorkerAdmin(actor); !permitted.ok) return permitted;
+    if (!enabled && actor.userId == workerId) {
+        return OperationResult::failure(QStringLiteral("不能停用当前登录的馆员账号。"),
+                                        ErrorCode::Validation);
+    }
+    Worker worker; bool found = false;
+    if (const auto loaded = users.findWorkerById(workerId, worker, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("馆员不存在。"), ErrorCode::NotFound);
+    const auto existing = worker;
+    worker.enabled = enabled;
+    return updateWorker(existing, worker,
+                        enabled ? QStringLiteral("馆员账号已启用。") : QStringLiteral("馆员账号已停用。"));
+}
+
+OperationResult UserApplicationService::changeWorkerPassword(const Session &actor, int workerId,
+                                                             const QString &password)
+{
+    const bool selfService = actor.authenticated && actor.role != WorkerRole::Reader
+                             && actor.userId == workerId;
+    if (const auto permitted = requirePermission(authorization.canManageWorkers(actor) || selfService,
+                                                 actor, QStringLiteral("当前账号无权修改该馆员密码。"));
+        !permitted.ok) return permitted;
+    if (!Domain::AccountSecurity::validPassword(password)) {
+        return OperationResult::failure(QStringLiteral("密码至少需要 5 个字符。"), ErrorCode::Validation);
+    }
+    Worker worker; bool found = false;
+    if (const auto loaded = users.findWorkerById(workerId, worker, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("馆员不存在。"), ErrorCode::NotFound);
+    const auto existing = worker;
+    worker.passwordSalt = Domain::AccountSecurity::createSalt();
+    worker.passwordHash = Domain::AccountSecurity::hashPassword(password, worker.passwordSalt);
+    return updateWorker(existing, worker, QStringLiteral("馆员密码已修改。"));
+}
+
+std::optional<Worker> UserApplicationService::findWorker(int workerId) const
+{
+    Worker worker; bool found = false;
+    if (!users.findWorkerById(workerId, worker, found).ok || !found) return std::nullopt;
+    return worker;
+}
+
+int UserApplicationService::nextWorkerId() const
+{
+    int next = 10000;
+    const auto workers = allWorkers();
+    if (workers.ok) {
+        for (const auto &worker : workers.items) next = qMax(next, worker.id + 1);
+    }
+    return next;
+}
+
+OperationResult UserApplicationService::recordWorkerLogin(int workerId, const QDate &date)
+{
+    Worker worker; bool found = false;
+    if (const auto loaded = users.findWorkerById(workerId, worker, found); !loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("馆员不存在。"), ErrorCode::NotFound);
+    return users.recordWorkerLogin(workerId, date);
+}
+
+
+
+} // namespace Library::Application

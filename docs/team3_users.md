@@ -13,11 +13,11 @@ Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes, never as plaintext. Ne
 
 ## Database
 
-`LibraryDatabase::createSchema()` creates the account, profile, worker, role, permission, and mapping tables on application startup. The matching standalone MySQL DDL and seed data are in [`sql/team3_users.sql`](../sql/team3_users.sql).
+`MigrationManager::migrate()` creates the account, profile, worker, role, permission, and mapping tables on application startup. `src/application/AuthApplicationService.*` handles credential checks, account-state validation, login recording, and role permissions. Account maintenance is provided by `src/application/UserApplicationService.*`, while `src/infrastructure/repositories/MySqlUserRepository.*` and `MySqlAuthenticationRepository.*` handle persistence. The matching standalone MySQL DDL and seed data are in [`sql/team3_users.sql`](../sql/team3_users.sql).
 
-Reader profile rows continue to use the existing `readers` table. Account rows use the same ID; staff accounts use IDs starting at 10000. Both types share the `users` table and unique login namespace. Role assignments are stored in `user_roles`; the permission catalog is seeded in `permissions` and `role_permissions`.
+Reader profile rows continue to use the existing `readers` table. Account rows use the same ID; staff accounts use IDs starting at 10000. Both types share the `users` table and unique login namespace. Role assignments are stored in `user_roles`; the permission catalog is seeded in `permissions` and `role_permissions`. Domain types are in `src/domain/User.h`, and password hashing is in `src/domain/AccountSecurity.*`.
 
-Reader and staff profile/account changes are persisted one account at a time in a database transaction before the in-memory lists are changed. Login timestamps are also updated per account. The application requires its configured MySQL connection; it does not fall back to process-local demo accounts when MySQL is unavailable.
+Reader and staff profile/account changes are persisted one account at a time through repository interfaces and database transactions. Login timestamps are also updated per account. The application requires its configured MySQL connection; it does not fall back to process-local demo accounts when MySQL is unavailable.
 
 ## Demo Accounts
 
@@ -39,6 +39,6 @@ The tests cover a PBKDF2 reference vector, password verification, duplicate user
 
 ## Known Limitations
 
-- Role permissions are currently enforced in the Qt interface; the service API is intended for use by this single-process application.
+- Write operations enforce authorization at application-service boundaries through the session actor and `IAuthorizationService`; Qt navigation/button visibility is only the interaction layer. The application is still a single-process desktop client without a server-side authorization gateway.
 - Reader and staff records are disabled rather than physically deleted to preserve account and borrowing history.
-- Role checks are enforced in the Qt application; the database connection must be kept on a trusted network and should not be exposed directly to untrusted clients.
+- The database connection must be kept on a trusted network and should not be exposed directly to untrusted clients.

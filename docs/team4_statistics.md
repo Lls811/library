@@ -3,21 +3,21 @@
 ## 一、模块定位
 
 统计模块只**读取**业务数据，不修改图书库存和借阅记录；系统设置模块负责维护图书馆的
-开放时间和借阅规则。二者都通过 `include/common/library_api.h` 中的
+开放时间和借阅规则。二者分别通过 `src/application/contracts/ServiceContracts.h` 中的
 `IStatisticsService` / `IInformationService` 接口对外提供服务，不直接操作其他成员的页面。
 
 ## 二、文件清单
 
 | 文件 | 作用 |
 |---|---|
-| `include/team4_statistics/statisticsservice.h` | `StatisticsService`，实现 `IStatisticsService` |
-| `src/team4_statistics/statisticsservice.cpp` | 7 项汇总、每日借阅量、热门图书/分类 |
-| `include/team4_statistics/statisticspage.h` | 统计看板页面 + 自绘趋势图 `TrendChart` |
-| `src/team4_statistics/statisticspage.cpp` | 指标卡、趋势图、Top10 表格 |
-| `include/team4_statistics/informationservice.h` | `InformationService`，实现 `IInformationService` |
-| `src/team4_statistics/informationservice.cpp` | 系统设置读写与校验（MySQL 持久化） |
-| `include/team4_statistics/settingspage.h` | 系统设置页面 |
-| `src/team4_statistics/settingspage.cpp` | 设置表单、保存/还原 |
+| `src/application/StatisticsApplicationService.h` | `StatisticsApplicationService`，实现 `IStatisticsService` |
+| `src/application/StatisticsApplicationService.cpp` | 7 项汇总、每日借阅量、热门图书/分类 |
+| `src/presentation/pages/statisticspage.h` | 统计看板页面 + 自绘趋势图 `TrendChart` |
+| `src/presentation/pages/statisticspage.cpp` | 指标卡、趋势图、Top10 表格 |
+| `src/application/SettingsApplicationService.h` | `SettingsApplicationService`，实现 `IInformationService` |
+| `src/application/SettingsApplicationService.cpp` | 系统设置校验与缓存（MySQL 持久化） |
+| `src/presentation/pages/settingspage.h` | 系统设置页面 |
+| `src/presentation/pages/settingspage.cpp` | 设置表单、保存/还原 |
 | `tests/team4_statistics/statistics_test.cpp` | Qt Test 单元测试（4 个用例） |
 | `sql/team4_statistics.sql` | `system_settings` / `notices` / `audit_logs` 建表 |
 
@@ -41,16 +41,14 @@
 
 ## 四、接口与数据来源
 
-`StatisticsService` 构造时接收四个只读引用：
+`StatisticsApplicationService` 通过 `IStatisticsRepository` 读取数据，MySQL 实现为
+`src/infrastructure/repositories/MySqlSystemRepository.*` 中的 `MySqlStatisticsRepository`：
 
 ```cpp
-StatisticsService(const QList<Book> &books,
-                  const QList<Loan> &loans,
-                  const QList<Reader> &readers,
-                  const QList<Worker> &workers);
+explicit StatisticsApplicationService(IStatisticsRepository &repository);
 ```
 
-数据由 `MainWindow` 在登录后传入，因此统计结果和「图书管理」「借还管理」中的表格始终一致。
+统计数据每次从仓储加载，因此统计结果和「图书管理」「借还管理」中的数据库记录保持一致。
 
 判定规则：
 
@@ -116,8 +114,10 @@ ctest --test-dir build -R team4 --output-on-failure
 
 ### 新增文件
 
-- `include/team4_statistics/noticespage.h`、`src/team4_statistics/noticespage.cpp`
-- `include/team4_statistics/auditpage.h`、`src/team4_statistics/auditpage.cpp`
+- 公告：`src/application/NoticeApplicationService.*`、`src/presentation/pages/noticespage.*`
+- 操作日志：`src/application/AuditApplicationService.*`、`src/presentation/pages/auditpage.*`
+- 对应 DTO：`src/application/dto/NoticeRecord.h`、`src/application/dto/AuditRecord.h`
+- MySQL 仓储：`src/infrastructure/repositories/MySqlSystemRepository.*`
 
 ### 权限
 

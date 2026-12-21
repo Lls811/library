@@ -1,0 +1,384 @@
+#include "infrastructure/repositories/MySqlBookRepository.h"
+
+#include "infrastructure/mysql/DatabaseTransaction.h"
+
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QVariant>
+
+namespace Library::Infrastructure {
+namespace {
+
+constexpr auto kBookColumns =
+    "id,title,author,category,total,available,publisher,isbn,published_at,page_count,"
+    "description,cover_path,location,tags,archived";
+
+Book bookFromQuery(const QSqlQuery &query)
+{
+    Book book{query.value(0).toInt(), query.value(1).toString(), query.value(2).toString(),
+              query.value(3).toString(), query.value(4).toInt(), query.value(5).toInt()};
+    book.publisher = query.value(6).toString();
+    book.isbn = query.value(7).toString();
+    book.publishedAt = query.value(8).toDate();
+    book.pageCount = query.value(9).toInt();
+    book.description = query.value(10).toString();
+    book.coverPath = query.value(11).toString();
+    book.location = query.value(12).toString();
+    book.tags = query.value(13).toString().split(QChar(0x1f), Qt::SkipEmptyParts);
+    book.archived = query.value(14).toBool();
+    return book;
+}
+
+bool sameBook(const QSqlQuery &query, const Book &expected)
+{
+    return query.value(0).toString() == expected.title
+           && query.value(1).toString() == expected.author
+           && query.value(2).toString() == expected.category
+           && query.value(3).toInt() == expected.total
+           && query.value(4).toInt() == expected.available
+           && query.value(5).toString() == expected.publisher
+           && query.value(6).toString() == expected.isbn
+           && query.value(7).toDate() == expected.publishedAt
+           && query.value(8).toInt() == expected.pageCount
+           && query.value(9).toString() == expected.description
+           && query.value(10).toString() == expected.coverPath
+           && query.value(11).toString() == expected.location
+           && query.value(12).toString() == expected.tags.join(QChar(0x1f))
+           && query.value(13).toBool() == expected.archived;
+}
+
+} // namespace
+
+MySqlBookRepository::MySqlBookRepository(MySqlConnection &connection)
+    : MySqlRepositoryBase(connection)
+{
+}
+
+OperationResult MySqlBookRepository::list(QList<Book> &books) const
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QSqlQuery query(*db());
+    if (!query.exec(QStringLiteral("SELECT %1 FROM books ORDER BY id").arg(kBookColumns))) {
+        return failure(query.lastError().text());
+    }
+    books.clear();
+    while (query.next()) {
+        books.append(bookFromQuery(query));
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlBookRepository::findById(int id, Book &book, bool &found) const
+{
+    found = false;
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QSqlQuery query(*db());
+    query.prepare(QStringLiteral("SELECT %1 FROM books WHERE id=?").arg(kBookColumns));
+    query.addBindValue(id);
+    if (!query.exec()) return failure(query.lastError().text());
+    if (query.next()) {
+        book = bookFromQuery(query);
+        found = true;
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlBookRepository::save(const Book &book, bool isNew, const Book *expected)
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    if (!isNew && !expected) {
+        return failure(QStringLiteral("更新图书时必须提供原始记录。"), ErrorCode::Validation);
+    }
+    QString error;
+    DatabaseTransaction transaction(*db());
+    if (!transaction.started() || !lockCoreRevision(error)) return failure(error);
+    int available = book.total;
+    if (!isNew) {
+        QSqlQuery current(*db());
+        current.prepare(QStringLiteral("SELECT title,author,category,total,available,publisher,"
+                                       "isbn,published_at,page_count,description,cover_path,"
+                                       "location,tags,archived FROM books WHERE id=? FOR UPDATE"));
+        current.addBindValue(book.id);
+        if (!current.exec()) return failure(current.lastError().text());
+        if (!current.next()) {
+            return failure(QStringLiteral("图书已被其他客户端删除，请刷新后重试。"),
+                           ErrorCode::NotFound);
+        }
+        if (!sameBook(current, *expected)) {
+            return failure(QStringLiteral("图书记录已被其他客户端修改，请刷新后重试。"),
+                           ErrorCode::Conflict);
+        }
+        const int borrowed = current.value(3).toInt() - current.value(4).toInt();
+        if (book.total < borrowed) {
+            return failure(QStringLiteral("总量不能小于数据库中已借出的 %1 册。").arg(borrowed),
+                           ErrorCode::Validation);
+        }
+        available = book.total - borrowed;
+    }
+    QSqlQuery query(*db());
+    query.prepare(isNew
+        ? QStringLiteral("INSERT INTO books(id,title,author,category,total,available,publisher,"
+                         "isbn,published_at,page_count,description,cover_path,location,tags,"
+                         "archived) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        : QStringLiteral("UPDATE books SET title=?,author=?,category=?,total=?,available=?,"
+                         "publisher=?,isbn=?,published_at=?,page_count=?,description=?,"
+                         "cover_path=?,location=?,tags=? WHERE id=?"));
+    if (isNew) query.addBindValue(book.id);
+    query.addBindValue(book.title);
+    query.addBindValue(book.author);
+    query.addBindValue(book.category);
+    query.addBindValue(book.total);
+    query.addBindValue(available);
+    query.addBindValue(book.publisher);
+    query.addBindValue(book.isbn);
+    query.addBindValue(book.publishedAt.isValid() ? QVariant(book.publishedAt) : QVariant());
+    query.addBindValue(book.pageCount);
+    query.addBindValue(book.description);
+    query.addBindValue(book.coverPath);
+    query.addBindValue(book.location);
+    query.addBindValue(book.tags.join(QChar(0x1f)));
+    if (!isNew) query.addBindValue(book.id);
+    else query.addBindValue(book.archived);
+    if (!query.exec()) return failure(query.lastError().text());
+    if (!incrementRevision(QStringLiteral("core"), error) || !transaction.commit()) {
+        return failure(error.isEmpty() ? db()->lastError().text() : error);
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlBookRepository::remove(const Book &expected)
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QString error;
+    DatabaseTransaction transaction(*db());
+    if (!transaction.started() || !lockCoreRevision(error)) return failure(error);
+    QSqlQuery query(*db());
+    query.prepare(QStringLiteral(
+        "DELETE FROM books WHERE id=? "
+        "AND NOT EXISTS (SELECT 1 FROM loans WHERE loans.book_id=books.id) "
+        "AND NOT EXISTS (SELECT 1 FROM reservations WHERE reservations.book_id=books.id)"));
+    query.addBindValue(expected.id);
+    if (!query.exec()) return failure(query.lastError().text());
+    if (query.numRowsAffected() != 1) {
+        QSqlQuery current(*db());
+        current.prepare(QStringLiteral("SELECT title,author,category,total,available,publisher,"
+                                       "isbn,published_at,page_count,description,cover_path,"
+                                       "location,tags,archived FROM books WHERE id=? FOR UPDATE"));
+        current.addBindValue(expected.id);
+        if (!current.exec()) return failure(current.lastError().text());
+        if (!current.next()) return failure(QStringLiteral("图书不存在，无法删除。"), ErrorCode::NotFound);
+        if (!sameBook(current, expected)) {
+            return failure(QStringLiteral("图书记录已被其他客户端修改，请刷新后再删除。"),
+                           ErrorCode::Conflict);
+        }
+        return failure(QStringLiteral("该图书存在借阅或预约历史，不能物理删除；请改为下架。"),
+                       ErrorCode::Conflict);
+    }
+    if (!incrementRevision(QStringLiteral("core"), error) || !transaction.commit()) {
+        return failure(error.isEmpty() ? db()->lastError().text() : error);
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlBookRepository::setArchived(int id, bool archived)
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QString error;
+    DatabaseTransaction transaction(*db());
+    if (!transaction.started() || !lockCoreRevision(error)) return failure(error);
+    QSqlQuery query(*db());
+    query.prepare(QStringLiteral("SELECT title FROM books WHERE id=? FOR UPDATE"));
+    query.addBindValue(id);
+    if (!query.exec()) return failure(query.lastError().text());
+    if (!query.next()) return failure(QStringLiteral("图书不存在。"), ErrorCode::NotFound);
+    const auto title = query.value(0).toString();
+    query.finish();
+    if (archived) {
+        QSqlQuery activeLoans(*db());
+        activeLoans.prepare(QStringLiteral("SELECT COUNT(*) FROM loans WHERE book_id=? AND returned=0"));
+        activeLoans.addBindValue(id);
+        if (!activeLoans.exec() || !activeLoans.next()) return failure(activeLoans.lastError().text());
+        if (activeLoans.value(0).toInt() > 0) {
+            return failure(QStringLiteral("图书《%1》仍有未归还借阅，归还后才能下架。").arg(title),
+                           ErrorCode::Conflict);
+        }
+    }
+    QSqlQuery update(*db());
+    update.prepare(QStringLiteral("UPDATE books SET archived=? WHERE id=?"));
+    update.addBindValue(archived);
+    update.addBindValue(id);
+    if (!update.exec()) return failure(update.lastError().text());
+    if (!incrementRevision(QStringLiteral("core"), error) || !transaction.commit()) {
+        return failure(error.isEmpty() ? db()->lastError().text() : error);
+    }
+    return OperationResult::success();
+}
+
+MySqlKindRepository::MySqlKindRepository(MySqlConnection &connection)
+    : MySqlRepositoryBase(connection)
+{
+}
+
+OperationResult MySqlKindRepository::list(QList<Kind> &kinds) const
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QSqlQuery query(*db());
+    if (!query.exec(QStringLiteral("SELECT id,code,name,description,enabled FROM kinds ORDER BY id"))) {
+        return failure(query.lastError().text());
+    }
+    kinds.clear();
+    while (query.next()) {
+        kinds.append({query.value(0).toInt(), query.value(1).toString(), query.value(2).toString(),
+                      query.value(3).toString(), query.value(4).toBool()});
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlKindRepository::findById(int id, Kind &kind, bool &found) const
+{
+    found = false;
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QSqlQuery query(*db());
+    query.prepare(QStringLiteral("SELECT id,code,name,description,enabled FROM kinds WHERE id=?"));
+    query.addBindValue(id);
+    if (!query.exec()) return failure(query.lastError().text());
+    if (query.next()) {
+        kind = {query.value(0).toInt(), query.value(1).toString(), query.value(2).toString(),
+                query.value(3).toString(), query.value(4).toBool()};
+        found = true;
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlKindRepository::findByName(const QString &name, Kind &kind, bool &found) const
+{
+    found = false;
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QSqlQuery query(*db());
+    query.prepare(QStringLiteral("SELECT id,code,name,description,enabled FROM kinds WHERE LOWER(name)=LOWER(?)"));
+    query.addBindValue(name.trimmed());
+    if (!query.exec()) return failure(query.lastError().text());
+    if (query.next()) {
+        kind = {query.value(0).toInt(), query.value(1).toString(), query.value(2).toString(),
+                query.value(3).toString(), query.value(4).toBool()};
+        found = true;
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlKindRepository::save(const Kind &kind, const QString &oldName, const Kind *expected)
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    const bool isNew = oldName.isEmpty();
+    if (!isNew && !expected) return failure(QStringLiteral("更新分类时必须提供原始记录。"), ErrorCode::Validation);
+    QString error;
+    DatabaseTransaction transaction(*db());
+    if (!transaction.started() || !lockCoreRevision(error)) return failure(error);
+    if (!isNew) {
+        QSqlQuery current(*db());
+        current.prepare(QStringLiteral("SELECT code,name,description,enabled FROM kinds WHERE id=? FOR UPDATE"));
+        current.addBindValue(kind.id);
+        if (!current.exec()) return failure(current.lastError().text());
+        if (!current.next()) return failure(QStringLiteral("分类已被其他客户端删除，请刷新后重试。"), ErrorCode::NotFound);
+        const bool unchanged = current.value(0).toString() == expected->code
+            && current.value(1).toString() == expected->name
+            && current.value(2).toString() == expected->description
+            && current.value(3).toBool() == expected->enabled && expected->name == oldName;
+        if (!unchanged) return failure(QStringLiteral("分类记录已被其他客户端修改，请刷新后重试。"), ErrorCode::Conflict);
+    }
+    QSqlQuery query(*db());
+    query.prepare(isNew ? QStringLiteral("INSERT INTO kinds(id,code,name,description,enabled) VALUES(?,?,?,?,?)")
+                        : QStringLiteral("UPDATE kinds SET code=?,name=?,description=?,enabled=? WHERE id=?"));
+    if (isNew) query.addBindValue(kind.id);
+    query.addBindValue(kind.code);
+    query.addBindValue(kind.name);
+    query.addBindValue(kind.description);
+    query.addBindValue(kind.enabled);
+    if (!isNew) query.addBindValue(kind.id);
+    if (!query.exec()) return failure(query.lastError().text());
+    if (!isNew && query.numRowsAffected() == 0) {
+        QSqlQuery exists(*db());
+        exists.prepare(QStringLiteral("SELECT 1 FROM kinds WHERE id=?"));
+        exists.addBindValue(kind.id);
+        if (!exists.exec()) return failure(exists.lastError().text());
+        if (!exists.next()) return failure(QStringLiteral("分类已被其他客户端删除，请刷新后重试。"), ErrorCode::Conflict);
+    }
+    if (!oldName.isEmpty() && oldName.compare(kind.name, Qt::CaseInsensitive) != 0) {
+        QSqlQuery renameBooks(*db());
+        renameBooks.prepare(QStringLiteral("UPDATE books SET category=? WHERE category=?"));
+        renameBooks.addBindValue(kind.name);
+        renameBooks.addBindValue(oldName);
+        if (!renameBooks.exec()) return failure(renameBooks.lastError().text());
+    }
+    if (!incrementRevision(QStringLiteral("core"), error) || !transaction.commit()) {
+        return failure(error.isEmpty() ? db()->lastError().text() : error);
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlKindRepository::setEnabled(int id, bool enabled)
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QString error;
+    DatabaseTransaction transaction(*db());
+    if (!transaction.started() || !lockCoreRevision(error)) return failure(error);
+    QSqlQuery query(*db());
+    query.prepare(QStringLiteral("UPDATE kinds SET enabled=? WHERE id=?"));
+    query.addBindValue(enabled);
+    query.addBindValue(id);
+    if (!query.exec()) return failure(query.lastError().text());
+    if (query.numRowsAffected() == 0) {
+        QSqlQuery exists(*db());
+        exists.prepare(QStringLiteral("SELECT 1 FROM kinds WHERE id=?"));
+        exists.addBindValue(id);
+        if (!exists.exec() || !exists.next()) return failure(QStringLiteral("分类不存在。"), ErrorCode::NotFound);
+    }
+    if (!incrementRevision(QStringLiteral("core"), error) || !transaction.commit()) {
+        return failure(error.isEmpty() ? db()->lastError().text() : error);
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlKindRepository::remove(const Kind &expected)
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QString error;
+    DatabaseTransaction transaction(*db());
+    if (!transaction.started() || !lockCoreRevision(error)) return failure(error);
+    QSqlQuery query(*db());
+    query.prepare(QStringLiteral("DELETE FROM kinds WHERE id=? AND NOT EXISTS "
+                                 "(SELECT 1 FROM books WHERE books.category=kinds.name)"));
+    query.addBindValue(expected.id);
+    if (!query.exec()) return failure(query.lastError().text());
+    if (query.numRowsAffected() != 1) {
+        QSqlQuery current(*db());
+        current.prepare(QStringLiteral("SELECT code,name,description,enabled FROM kinds WHERE id=? FOR UPDATE"));
+        current.addBindValue(expected.id);
+        if (!current.exec()) return failure(current.lastError().text());
+        if (!current.next()) return failure(QStringLiteral("分类不存在。"), ErrorCode::NotFound);
+        const bool sameRecord = current.value(0).toString() == expected.code
+            && current.value(1).toString() == expected.name
+            && current.value(2).toString() == expected.description
+            && current.value(3).toBool() == expected.enabled;
+        if (!sameRecord) return failure(QStringLiteral("分类记录已被其他客户端修改，请刷新后再删除。"), ErrorCode::Conflict);
+        return failure(QStringLiteral("该分类仍被图书使用，不能删除。"), ErrorCode::Conflict);
+    }
+    if (!incrementRevision(QStringLiteral("core"), error) || !transaction.commit()) {
+        return failure(error.isEmpty() ? db()->lastError().text() : error);
+    }
+    return OperationResult::success();
+}
+
+OperationResult MySqlKindRepository::bookCount(const QString &kindName, bool includeArchived, int &count) const
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QSqlQuery query(*db());
+    query.prepare(QStringLiteral("SELECT COUNT(*) FROM books WHERE LOWER(category)=LOWER(?) %1")
+                      .arg(includeArchived ? QString() : QStringLiteral("AND archived=0")));
+    query.addBindValue(kindName.trimmed());
+    if (!query.exec() || !query.next()) return failure(query.lastError().text());
+    count = query.value(0).toInt();
+    return OperationResult::success();
+}
+
+} // namespace Library::Infrastructure

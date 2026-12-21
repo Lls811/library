@@ -1,0 +1,104 @@
+# 业务模块说明
+
+本文按业务域汇总页面、应用服务、仓储实现、规则和测试，替代分散的历史团队说明。架构分层见 [architecture.md](./architecture.md)，数据库细节见 [database.md](./database.md)。
+
+## 1. 模块总览
+
+| 业务域 | 主要页面 | 应用服务 | MySQL 仓储 | 主要表 |
+|---|---|---|---|---|
+| 图书与分类 | `BooksPage`、`BookDetailPage`、`BookPage`、`KindPage` | `BookApplicationService` | `MySqlBookRepository`、`MySqlKindRepository` | `books`、`kinds` |
+| 借阅与预约 | `BorrowPage` | `LoanApplicationService` | `MySqlLoanRepository`、`MySqlReservationRepository` | `loans`、`reservations` |
+| 认证与用户 | `LoginPage`、`ReaderManagementPage`、`WorkerManagementPage` | `AuthApplicationService`、`UserApplicationService` | `MySqlAuthenticationRepository`、`MySqlUserRepository` | `users`、`users_profile`、`readers`、`workers`、角色表 |
+| 统计与系统运营 | `DashboardPage`、`StatisticsPage`、`SettingsPage`、`NoticesPage`、`AuditPage` | `StatisticsApplicationService`、`SettingsApplicationService`、`NoticeApplicationService`、`AuditApplicationService`、`DashboardApplicationService`、`NotificationApplicationService` | `MySqlStatisticsRepository`、`MySqlSettingsRepository`、`MySqlNoticeRepository`、`MySqlAuditRepository` | `system_settings`、`notices`、`audit_logs` |
+
+所有写操作都接收 `Session` 操作者并通过 `IAuthorizationService` 在应用服务入口强制授权；所有列表/分页读取返回 `QueryResult<T>`，失败时向上传播，不把错误显示成空数据。领域模型位于 `src/domain/`，公共结果/分页/会话位于 `src/common/`。
+
+## 2. 图书与分类
+
+- **浏览**：目录支持分类、书名/作者/出版社/ISBN、可借/下架筛选；详情展示元数据、封面占位、可借状态、借阅/预约入口。
+- **管理**：`BookPage` 支持新增、编辑、下架/恢复、删除前的表单校验；`KindPage` 支持分类新增、编辑、启停、删除。
+- **规则**：书名/总量/分类校验；总量不能小于已借出册数；已有借阅或预约历史的图书不能物理删除；借空的图书可预约；分类改名同步关联图书；停用分类不能用于新增图书，但已有图书仍可编辑。
+- **授权**：图书/分类所有写操作要求 `canManageBooks`；未登录返回 `Unauthenticated`，读者等无权角色返回 `Forbidden`。
+- **错误与完整加载**：`BookApplicationService::searchBooks` 返回带 `totalItems` 的 `QueryResult`；`searchAllBooks` 用于目录/详情需要全量书目的场景；`summary()` 也返回 `QueryResult<StockSummary>`。
+- **测试**：`team1_book_service_test` 覆盖字段保存、分页/下架恢复、分类改名及冲突；`team1_books_test` 覆盖目录筛选、搜索、空状态、详情和借阅权限按钮。
+
+主要文件：`src/application/BookApplicationService.*`、`src/application/ports/Repositories.h`、`src/infrastructure/repositories/MySqlBookRepository.*`、`src/presentation/pages/{bookspage,bookdetailpage,bookpage,kindpage}.*`。
+
+## 3. 借阅与预约
+
+### 3.1 操作与规则
+
+- **借书**：读者存在且启停/黑名单合法；图书未下架且有库存；同一读者没有未归还的同一本书；有待取预约时必须由预约读者办理。成功后新增借阅记录、扣减库存、履约本人待取预约、递增版本。
+- **还书**：标记已归还并记录归还日期，库存恢复不超过总册数，按队列顺序把 `Waiting` 提升为 `Ready`；重复归还不会重复增加库存。
+- **续借**：已逾期、达到 `maxRenewals`、或存在其他读者排队（`Waiting`/`Ready`）时拒绝；通过后应还日期在原到期日上增加 `loanDays`，续借次数加一。
+- **预约/取消**：只有 `available == 0` 的图书允许预约；同一读者同一本书不能重复进行中预约；`Waiting → Ready → Fulfilled`，`Waiting/Ready` 可取消为 `Cancelled`；释放 `Ready` 或还书时按排队顺序补充可晋升名额。
+- **规则来源**：借阅期限、最大续借次数、每日逾期罚金来自 `SettingsApplicationService` 当前设置；规则通过 `IInformationService` 注入。
+- **逾期与罚金**：未归还按当前日期、已归还按归还日期计算；罚金 = 逾期天数 × 每日罚金（分），页面格式化为元。
+
+### 3.2 查询、筛选与概览
+
+- `LoanApplicationService::borrowBook/returnBook/renewBook/reserveBook/cancelReservation` 都要求显式 `Session`；`canActForReader` 限制读者只能操作本人，馆员/管理员可代读者办理。
+- `searchLoans(session, BorrowQuery)` 返回 `QueryResult<LoanView>`；`status=4` 的七天内到期筛选在应用层完成，并强制读者范围。`currentLoans`、`reservations` 返回 `QueryResult`。
+- `overview(session, readerId)` 返回 `LoanOverview`：当前借阅数、七天内到期数、逾期数、可借册数；`BorrowPage` 只渲染结果。
+- 统计员（Statistician）不能查看借阅明细和办理借阅/预约；读者篡改 `readerId` 查询参数也会被强制限定为本人。
+- 右上角通知由 `NotificationApplicationService` 统一计算逾期和七天内到期提醒；借阅成功后页面发出 `loansChanged`，主窗口刷新首页、图书目录和通知。
+
+### 3.3 页面与测试
+
+- `BorrowPage` 在读者侧为“我的图书馆”，在馆员/管理员侧为“借阅管理”；包含借阅记录、预约队列、阅读/借阅历史页签；读者隐藏“替谁办理”下拉框并显示个人四格概览。
+- 主要文件：`src/application/LoanApplicationService.*`、`src/infrastructure/repositories/MySqlLoanRepository.*`、`src/presentation/pages/borrowpage.*`。
+- 测试：`team2_circulation_test` 覆盖借还续借预约、库存/队列/规则、错误码与权限；`team2_borrow_page_test` 覆盖借阅视图、筛选、概览和成功/失败信号。
+
+## 4. 用户、账号与认证
+
+### 4.1 用户维护
+
+- 读者支持搜索、新增、编辑姓名/类型/电话/登录名、启用/停用、黑名单、修改密码；馆员支持搜索、新增、编辑工号/姓名/电话/账号/角色、启用/停用、修改密码。
+- 新密码至少 5 个字符；登录名不区分大小写唯一；用户编号/工号冲突返回 `Conflict`。
+- `UserApplicationService` 同时实现 `IUserService`、`IWorkerService`：读者维护要求 `canManageReaders`，馆员维护要求 `canManageWorkers`（仅管理员）；管理员不能停用当前登录账号。
+- 读者/馆员修改本人密码允许自助；管理员可修改其他账号密码；越权返回 `Forbidden`。
+- 密码采用带随机盐的 **PBKDF2-HMAC-SHA256**（120,000 次迭代）保存，不存明文。
+
+### 4.2 登录与权限
+
+- `AuthApplicationService::authenticate` 校验用户名/密码、账号启用/黑名单状态，构建 `Session` 并记录最后登录时间；失败不会遗留已认证会话。
+- `AuthApplicationService` 实现 `IAuthorizationService`：`canManageBooks`、`canManageReaders`（馆员/管理员）、`canManageWorkers`（管理员）、`canViewStatistics`（非读者）、`canActForReader`（读者本人或馆员/管理员）。
+- `LoginPage`/`MainWindow` 只根据权限结果显示导航和操作入口；真正的拒绝发生在应用服务。
+- 主要文件：`src/domain/AccountSecurity.*`、`src/application/AuthApplicationService.*`、`src/application/UserApplicationService.*`、`src/infrastructure/repositories/MySqlUserRepository.*`、`MySqlAuthenticationRepository.*`、`src/presentation/pages/{loginpage,readermanagementpage,workermanagementpage}.*`。
+- 测试：`authapplicationservice_test`、`team3_users_test`、`application_quality_test` 覆盖登录失败、权限矩阵、读者自助/管理员规则、重复账号和密码验证。
+
+## 5. 统计、系统设置、公告与日志
+
+### 5.1 统计看板
+
+- `StatisticsApplicationService` 通过 `IStatisticsRepository` 读取数据，`summary(session)` 返回 `QueryResult<Statistics>`，包含图书种类、馆藏总量、可借/已借册数、逾期记录、注册读者、在岗馆员 7 项指标。
+- `dailyBorrows(session, days)` 返回近 7/30/90 天每日借阅量并补零；`topBooks(session, limit)`、`topCategories(session, limit)` 返回 `QueryResult<QPair<QString,int>>`。
+- 统计查询要求 `canViewStatistics`，普通读者被拒绝，统计员可以查看。
+- 页面 `StatisticsPage` 只负责指标卡、自绘趋势图和 Top10 表格；无数据或查询失败显示对应提示。
+
+### 5.2 系统设置
+
+- `SettingsApplicationService` 维护馆名、开馆/闭馆时间（`HH:mm`）、借阅期限（1~365 天）、最大续借次数（0~10 次）、逾期罚金（分/天）。
+- 保存前校验：馆名非空、时间格式合法且开馆早于闭馆、数值范围、罚金非负；保存要求 `canManageWorkers`（管理员），写入 MySQL `system_settings` 并更新 `settings` 版本。
+- `reload()` 在初始化、登录/切换到借阅页、版本同步时重新读取数据库；借阅规则通过 `IInformationService` 注入 `LoanApplicationService`。
+- 页面：`SettingsPage`，新增/失败使用统一状态条，字段校验就近显示。
+
+### 5.3 公告与通知
+
+- `NoticeApplicationService` 支持公告列表、新增、编辑、删除、上架/下架；全部返回 `QueryResult`/`OperationResult`；写操作要求 `canManageWorkers`（管理员）。
+- `NoticesPage` 只在管理端显示，支持空状态、删除确认和筛选提示；公告保存到 `notices`，成功后刷新通知中心。
+- `NotificationApplicationService::load(session)` 生成 `NotificationSnapshot`：已发布公告、逾期提醒、七天内到期提醒；统计员只看公告，读者只看本人借阅，馆员/管理员看全部提醒；由 `MainWindow` 渲染通知菜单和角标。
+
+### 5.4 操作日志
+
+- `AuditApplicationService::record(session, action, detail)` 由已认证会话调用，写入当前操作者显示名、动作、详情和时间；`entries()` / `page()` 返回 `QueryResult<AuditEntry>`，支持关键字过滤；`clear()` 仅管理员可调用。
+- 日志持久化到 `audit_logs`，仓储保留最近 500 条；`AuditPage` 支持过滤、清除筛选、空状态和清空确认。
+- 主要文件：`src/application/{Statistics,Settings,Notice,Audit,Dashboard,Notification}ApplicationService.*`、`src/infrastructure/repositories/MySqlSystemRepository.*`、`src/presentation/pages/{statisticspage,settingspage,noticespage,auditpage,dashboardpage}.*`。
+- 测试：`team4_statistics_test`、`application_quality_test`、`page_widgets_test`。
+
+## 6. 已知边界
+
+- 后台没有自动预约过期任务：`Ready` 待取书不会超时自动取消，也不锁定具体馆藏副本。
+- 逾期罚金实时计算，不落库为罚款账单，也不提供缴费流程。
+- 当前没有远程服务端鉴权；桌面应用内的授权规则不能替代数据库网络隔离。
+- 首页/通知/借阅概览的读模型已下沉，但管理页面（如图书管理、馆员列表）当前只加载第一页（最多 100 条），UI 尚未提供分页器。

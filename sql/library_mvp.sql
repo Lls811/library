@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS loans (
     due_date DATE NOT NULL,
     return_date DATE NULL,
     returned TINYINT NOT NULL DEFAULT 0,
+    renew_count INT NOT NULL DEFAULT 0,
     CONSTRAINT fk_loans_reader FOREIGN KEY (reader_id) REFERENCES readers(id),
     CONSTRAINT fk_loans_book FOREIGN KEY (book_id) REFERENCES books(id),
     INDEX idx_loans_reader(reader_id),
@@ -150,6 +151,16 @@ INSERT IGNORE INTO data_revisions(domain, revision) VALUES
     ('settings', 0),
     ('notices', 0),
     ('audit', 0);
+
+INSERT IGNORE INTO system_settings
+    (id, library_name, opening_time, closing_time, loan_days, max_renewals, overdue_fine_cents_per_day)
+VALUES
+    (1, 'Books Management System', '08:00', '22:00', 30, 1, 0);
+
+-- 演示公告
+INSERT INTO notices (title, content)
+SELECT '开馆通知', '图书馆正常开放，请按需借阅。'
+WHERE NOT EXISTS (SELECT 1 FROM notices);
 
 INSERT IGNORE INTO roles(role_code, role_name) VALUES
     ('reader', '读者'),

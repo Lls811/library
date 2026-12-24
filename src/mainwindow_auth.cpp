@@ -86,6 +86,9 @@ void MainWindow::login()
     setPageVisible(8, session.canManageWorkers());
     setPageVisible(9, session.canManageWorkers());
     setPageVisible(10, session.canManageWorkers());
+    if (notificationButton) {
+        notificationButton->setVisible(session.canManageWorkers());
+    }
     updateGroupVisibility();
     const bool readerSession = session.role == Library::WorkerRole::Reader;
     detailPage->setBorrowAllowed(readerSession || session.canManageBooks());

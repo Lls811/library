@@ -6,6 +6,7 @@
 #include <QDate>
 #include <QFrame>
 #include <QGroupBox>
+#include <QIcon>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -14,8 +15,10 @@
 #include <QMap>
 #include <QMenu>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QStyle>
 #include <QColor>
 #include <QFont>
 #include <QToolButton>
@@ -34,49 +37,72 @@ MainWindow::MainWindow(QWidget *parent)
       borrowService(books, loans, reservations, readers, &informationService)
 {
     // 构造阶段只完成数据准备和登录页创建，主页面在登录成功后按需创建。
-    resize(1100, 700);
-    setWindowTitle("Books Management System");
+    resize(1200, 760);
+    setMinimumSize(1000, 650);
+    setWindowTitle(QStringLiteral("智慧图书馆 · 图书管理系统"));
     setStyleSheet(QStringLiteral(
-        "QMainWindow,#mainShell{background:#F7F5F0;color:#24363B;}"
-        "QToolTip{background:#24363B;color:white;border:0;padding:5px 8px;}"
+        "QMainWindow,#mainShell{background:#F5F8F9;color:#24363B;"
+        "font-family:\"Microsoft YaHei\",\"Segoe UI\";font-size:13px;}"
+        "QToolTip{background:#176F82;color:white;border:0;padding:5px 8px;}"
+        "QFrame#topBar{background:#FFFFFF;border:1px solid #DFEAEC;border-radius:12px;}"
+        "QLabel#topBrand{font-size:18px;font-weight:700;color:#176F82;}"
+        "QLabel#topBrandCaption{font-size:11px;color:#64777D;}"
+        "QToolButton#navToggle,QToolButton#notificationButton{min-height:34px;"
+        "padding:2px 10px;border:1px solid #D8E3E6;border-radius:8px;"
+        "background:#FFFFFF;color:#176F82;font-weight:600;}"
+        "QToolButton#navToggle:hover,QToolButton#notificationButton:hover{background:#EAF4F6;}"
+        "QLineEdit#globalSearch{background:#F5F8F9;border:1px solid #DFEAEC;}"
+        "QLineEdit#globalSearch:focus{border:1px solid #198CA5;background:#FFFFFF;}"
         "QListWidget#sideNav,QStackedWidget#pageContent{background:#FFFFFF;"
-        "border:1px solid #E5E1D8;border-radius:12px;}"
-        "QListWidget#sideNav{padding:10px;}"
-        "QListWidget#sideNav::item{padding:12px 14px;border-radius:8px;}"
-        "QListWidget#sideNav::item:hover{background:#F0EDE6;}"
-        "QListWidget#sideNav::item:selected{background:#1F3A44;color:white;}"
+        "border:1px solid #DFEAEC;border-radius:12px;}"
+        "QListWidget#sideNav{padding:10px;outline:0;}"
+        "QListWidget#sideNav::item{padding:10px 12px;border-radius:8px;}"
+        "QListWidget#sideNav::item:hover{background:#EAF4F6;}"
+        "QListWidget#sideNav::item:selected{background:#198CA5;color:white;}"
         "QLineEdit,QComboBox,QDateEdit,QSpinBox,QDoubleSpinBox,QTextEdit,QPlainTextEdit{"
-        "min-height:34px;padding:2px 8px;border:1px solid #D9D5CC;"
-        "border-radius:8px;background:white;}"
+        "min-height:34px;padding:2px 8px;border:1px solid #D8E3E6;"
+        "border-radius:8px;background:#FFFFFF;}"
         "QLineEdit:focus,QComboBox:focus,QDateEdit:focus,QSpinBox:focus,"
-        "QDoubleSpinBox:focus,QTextEdit:focus,QPlainTextEdit:focus{border:1px solid #56877D;}"
-        "QPushButton{min-height:34px;padding:2px 12px;border:1px solid #D9D5CC;"
-        "border-radius:8px;background:white;color:#1F3A44;}"
-        "QPushButton:hover{background:#F0EDE6;}"
-        "QPushButton:disabled{color:#9A9A94;background:#F2F1EC;}"
-        "QPushButton#primaryButton{background:#1F3A44;color:white;border:0;}"
-        "QPushButton#primaryButton:hover{background:#2E515A;}"
-        "QToolButton#profileButton{min-height:36px;padding:2px 12px;border:1px solid #D9D5CC;"
-        "border-radius:8px;background:white;color:#1F3A44;font-weight:600;}"
-        "QToolButton#profileButton:hover{background:#F0EDE6;}"
-        "QFrame#loginPanel{background:white;border:1px solid #E5E1D8;border-radius:14px;}"
-        "QMenu{background:white;border:1px solid #E5E1D8;padding:6px;}"
+        "QDoubleSpinBox:focus,QTextEdit:focus,QPlainTextEdit:focus{border:1px solid #198CA5;}"
+        "QPushButton{min-height:34px;padding:2px 12px;border:1px solid #D8E3E6;"
+        "border-radius:8px;background:#FFFFFF;color:#176F82;}"
+        "QPushButton:hover{background:#EAF4F6;}"
+        "QPushButton:disabled{color:#9AA9AC;background:#F1F6F7;}"
+        "QPushButton#primaryButton{background:#198CA5;color:white;border:0;font-weight:600;}"
+        "QPushButton#primaryButton:hover{background:#15778C;}"
+        "QToolButton#profileButton{min-height:34px;padding:2px 12px;border:1px solid #D8E3E6;"
+        "border-radius:8px;background:#FFFFFF;color:#176F82;font-weight:600;}"
+        "QToolButton#profileButton:hover{background:#EAF4F6;}"
+        "QFrame#loginPanel{background:#FFFFFF;border:1px solid #DFEAEC;border-radius:16px;}"
+        "QWidget#loginSide{background:#F5F8F9;}"
+        "QFrame#loginHero{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
+        "stop:0 #176F82,stop:1 #198CA5);border:0;}"
+        "QLabel#loginHeroEyebrow{color:#C9EDF3;font-size:12px;font-weight:700;}"
+        "QLabel#loginHeroTitle{color:#FFFFFF;font-size:44px;font-weight:700;}"
+        "QLabel#loginHeroSubtitle{color:#EAF8FA;font-size:19px;}"
+        "QLabel#loginHeroBody{color:#E4F5F8;font-size:14px;}"
+        "QLabel#loginHeroFooter{color:#C9EDF3;font-size:12px;}"
+        "QLabel#loginTitle{font-size:26px;font-weight:700;color:#176F82;}"
+        "QLabel#loginSubtitle{font-size:13px;color:#64777D;}"
+        "QLabel#loginFooter{font-size:11px;color:#9AA9AC;}"
+        "QMenu{background:white;border:1px solid #DFEAEC;padding:6px;}"
         "QMenu::item{padding:8px 24px;border-radius:4px;}"
-        "QMenu::item:selected{background:#F0EDE6;color:#1F3A44;}"
-        "QMenu::item:disabled{color:#59656A;}"
-        "QMenu::separator{height:1px;margin:5px 8px;background:#E5E1D8;}"
-        "QTableWidget{background:white;border:1px solid #E5E1D8;gridline-color:#EEEAE3;}"
+        "QMenu::item:selected{background:#EAF4F6;color:#176F82;}"
+        "QMenu::item:disabled{color:#64777D;}"
+        "QMenu::separator{height:1px;margin:5px 8px;background:#DFEAEC;}"
+        "QTableWidget{background:white;border:1px solid #DFEAEC;gridline-color:#E7F0F2;}"
         "QTableWidget::item{padding:6px;}"
-        "QTableWidget::item:selected{background:#DCE8E4;color:#1F3A44;}"
-        "QHeaderView::section{background:#F2F1EC;color:#34484D;padding:8px;"
-        "border:0;border-bottom:1px solid #E5E1D8;font-weight:600;}"
-        "QLabel#pageTitle,QLabel#bookTitle{font-size:24px;font-weight:700;color:#1F3A44;}"
-        "QGroupBox{font-weight:600;border:1px solid #E5E1D8;border-radius:10px;"
-        "margin-top:12px;padding-top:10px;}"
-        "QGroupBox::title{subcontrol-origin:margin;left:12px;padding:0 4px;color:#1F3A44;}"
-        "QLabel#pageSubtitle{color:#6B7778;font-size:12px;}"
-        "QLabel#emptyHint{color:#9A9A94;padding:12px;}"
-        "QListWidget#sideNav::item:disabled{color:#8A9698;}"
+        "QTableWidget::item:hover{background:#F4FAFB;}"
+        "QTableWidget::item:selected{background:#DDEEF2;color:#176F82;}"
+        "QHeaderView::section{background:#F1F6F7;color:#34484D;padding:8px;"
+        "border:0;border-bottom:1px solid #DFEAEC;font-weight:600;}"
+        "QLabel#pageTitle,QLabel#bookTitle{font-size:24px;font-weight:700;color:#176F82;}"
+        "QGroupBox{background:#FFFFFF;font-weight:600;border:1px solid #DFEAEC;"
+        "border-radius:12px;margin-top:12px;padding-top:10px;}"
+        "QGroupBox::title{subcontrol-origin:margin;left:12px;padding:0 4px;color:#176F82;}"
+        "QLabel#pageSubtitle{color:#64777D;font-size:12px;}"
+        "QLabel#emptyHint{color:#9AA9AC;padding:12px;}"
+        "QListWidget#sideNav::item:disabled{color:#64777D;}"
     ));
     loadData();
     buildLoginPage();
@@ -121,23 +147,61 @@ void MainWindow::buildLoginPage() {
     pages = new QStackedWidget(this);
     setCentralWidget(pages);
     auto *p = new QWidget;
-    auto *root = new QVBoxLayout(p);
-    root->setContentsMargins(24, 36, 24, 36);
-    root->addStretch();
-    auto *center = new QHBoxLayout;
-    center->addStretch();
+    auto *root = new QHBoxLayout(p);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+
+    // 左侧品牌区：系统名称、介绍与功能区信息。
+    auto *hero = new QFrame;
+    hero->setObjectName(QStringLiteral("loginHero"));
+    auto *heroLayout = new QVBoxLayout(hero);
+    heroLayout->setContentsMargins(56, 56, 56, 44);
+    heroLayout->setSpacing(12);
+
+    auto *eyebrow = new QLabel(QStringLiteral("SMART LIBRARY"));
+    eyebrow->setObjectName(QStringLiteral("loginHeroEyebrow"));
+    auto *heroTitle = new QLabel(QStringLiteral("智慧图书馆"));
+    heroTitle->setObjectName(QStringLiteral("loginHeroTitle"));
+    auto *heroSubtitle = new QLabel(QStringLiteral("现代图书馆管理系统"));
+    heroSubtitle->setObjectName(QStringLiteral("loginHeroSubtitle"));
+    auto *heroBody = new QLabel(
+        QStringLiteral("馆藏、借阅、读者与数据，\n在一个清晰的工作台里完成。"));
+    heroBody->setObjectName(QStringLiteral("loginHeroBody"));
+    heroBody->setWordWrap(true);
+    auto *heroFooter = new QLabel(
+        QStringLiteral("图书管理 · 借阅服务 · 读者与馆员协同 · 数据洞察"));
+    heroFooter->setObjectName(QStringLiteral("loginHeroFooter"));
+    heroFooter->setWordWrap(true);
+
+    heroLayout->addStretch();
+    heroLayout->addWidget(eyebrow);
+    heroLayout->addWidget(heroTitle);
+    heroLayout->addWidget(heroSubtitle);
+    heroLayout->addSpacing(16);
+    heroLayout->addWidget(heroBody);
+    heroLayout->addStretch();
+    heroLayout->addWidget(heroFooter);
+
+    // 右侧登录区：保持登录流程不变，只调整视觉层级。
+    auto *loginSide = new QWidget;
+    loginSide->setObjectName(QStringLiteral("loginSide"));
+    auto *sideLayout = new QVBoxLayout(loginSide);
+    sideLayout->setContentsMargins(40, 36, 40, 28);
+    sideLayout->setSpacing(18);
+    sideLayout->addStretch();
+
     auto *box = new QFrame;
     box->setObjectName(QStringLiteral("loginPanel"));
-    box->setMaximumWidth(460);
+    box->setMaximumWidth(420);
+    box->setMinimumWidth(340);
     auto *panel = new QVBoxLayout(box);
     panel->setContentsMargins(32, 30, 32, 30);
     panel->setSpacing(16);
-    auto *title = new QLabel(QStringLiteral("欢迎使用图书馆"));
-    title->setObjectName(QStringLiteral("pageTitle"));
-    title->setAlignment(Qt::AlignCenter);
-    auto *subtitle = new QLabel(QStringLiteral("图书管理与借阅服务"));
-    subtitle->setAlignment(Qt::AlignCenter);
-    subtitle->setStyleSheet(QStringLiteral("color:#6B7778;"));
+
+    auto *title = new QLabel(QStringLiteral("登录系统"));
+    title->setObjectName(QStringLiteral("loginTitle"));
+    auto *subtitle = new QLabel(QStringLiteral("使用读者或馆员账号继续"));
+    subtitle->setObjectName(QStringLiteral("loginSubtitle"));
     panel->addWidget(title);
     panel->addWidget(subtitle);
 
@@ -151,15 +215,26 @@ void MainWindow::buildLoginPage() {
     password->setPlaceholderText("请输入密码");
     form->addRow("用户名", username);
     form->addRow("密码", password);
+    panel->addLayout(form);
 
     auto *loginButton = MainWindowUi::createButton("登录");
     loginButton->setObjectName(QStringLiteral("primaryButton"));
-    panel->addLayout(form);
+    loginButton->setMinimumHeight(38);
     panel->addWidget(loginButton);
-    center->addWidget(box);
-    center->addStretch();
-    root->addLayout(center);
-    root->addStretch();
+
+    auto *hint = new QLabel(QStringLiteral("请使用数据库中已启用的账号登录。"));
+    hint->setObjectName(QStringLiteral("loginFooter"));
+    panel->addWidget(hint);
+
+    sideLayout->addWidget(box, 0, Qt::AlignHCenter);
+    sideLayout->addStretch();
+    auto *copyright = new QLabel(QStringLiteral("© 2026 智慧图书馆管理系统"));
+    copyright->setObjectName(QStringLiteral("loginFooter"));
+    copyright->setAlignment(Qt::AlignCenter);
+    sideLayout->addWidget(copyright);
+
+    root->addWidget(hero, 55);
+    root->addWidget(loginSide, 45);
     pages->addWidget(p);
     connect(loginButton, &QPushButton::clicked, this, &MainWindow::login);
     connect(password, &QLineEdit::returnPressed, this, &MainWindow::login);
@@ -174,7 +249,43 @@ void MainWindow::buildMainPage() {
     auto *v = new QVBoxLayout(p);
     v->setContentsMargins(18, 14, 18, 18);
     v->setSpacing(14);
-    auto *top = new QHBoxLayout;
+    auto *topBar = new QFrame;
+    topBar->setObjectName(QStringLiteral("topBar"));
+    topBar->setFixedHeight(64);
+    auto *top = new QHBoxLayout(topBar);
+    top->setContentsMargins(14, 0, 10, 0);
+    top->setSpacing(10);
+
+    auto *sidebarToggle = new QToolButton;
+    sidebarToggle->setObjectName(QStringLiteral("navToggle"));
+    sidebarToggle->setText(QStringLiteral("≡"));
+    sidebarToggle->setToolTip(QStringLiteral("折叠侧边栏"));
+    sidebarToggle->setCursor(Qt::PointingHandCursor);
+
+    auto *brandWrap = new QVBoxLayout;
+    brandWrap->setContentsMargins(0, 0, 0, 0);
+    brandWrap->setSpacing(0);
+    auto *brand = new QLabel(QStringLiteral("智慧图书馆"));
+    brand->setObjectName(QStringLiteral("topBrand"));
+    auto *brandCaption = new QLabel(QStringLiteral("Smart Library"));
+    brandCaption->setObjectName(QStringLiteral("topBrandCaption"));
+    brandWrap->addWidget(brand);
+    brandWrap->addWidget(brandCaption);
+
+    auto *globalSearch = new QLineEdit;
+    globalSearch->setObjectName(QStringLiteral("globalSearch"));
+    globalSearch->setClearButtonEnabled(true);
+    globalSearch->setPlaceholderText(QStringLiteral("搜索图书、作者或 ISBN..."));
+    globalSearch->setMinimumWidth(200);
+    globalSearch->setMaximumWidth(340);
+    globalSearch->setToolTip(QStringLiteral("按回车在图书目录中搜索"));
+
+    notificationButton = new QToolButton;
+    notificationButton->setObjectName(QStringLiteral("notificationButton"));
+    notificationButton->setText(QStringLiteral("通知"));
+    notificationButton->setToolTip(QStringLiteral("查看通知与公告"));
+    notificationButton->setCursor(Qt::PointingHandCursor);
+
     profileButton = new QToolButton;
     profileButton->setObjectName(QStringLiteral("profileButton"));
     profileButton->setText(QStringLiteral("个人中心"));
@@ -215,19 +326,23 @@ void MainWindow::buildMainPage() {
         profileRole->setText(QStringLiteral("身份：%1").arg(roleName));
     });
 
-    auto *brand = new QLabel(QStringLiteral("图书馆"));
-    brand->setStyleSheet(QStringLiteral("font-size:20px;font-weight:700;color:#1F3A44;"));
-    top->addWidget(brand);
-    top->addStretch();
+    top->addWidget(sidebarToggle);
+    top->addLayout(brandWrap);
+    top->addStretch(1);
+    top->addWidget(globalSearch);
+    top->addWidget(notificationButton);
     top->addWidget(profileButton);
-    v->addLayout(top);
+    v->addWidget(topBar);
+    connect(notificationButton, &QToolButton::clicked, this,
+            [this] { navigateToPage(9); });
 
     auto *body = new QHBoxLayout;
     body->setSpacing(14);
     navigation = new QListWidget;
     navigation->setObjectName(QStringLiteral("sideNav"));
-    navigation->setFixedWidth(190);
+    navigation->setFixedWidth(220);
     navigation->setSpacing(4);
+    navigation->setIconSize(QSize(18, 18));
     mainContent = new QStackedWidget;
     mainContent->setObjectName(QStringLiteral("pageContent"));
 
@@ -238,13 +353,27 @@ void MainWindow::buildMainPage() {
         QFont groupFont = item->font();
         groupFont.setBold(true);
         item->setFont(groupFont);
-        item->setForeground(QColor(QStringLiteral("#6B7778")));
+        item->setForeground(QColor(QStringLiteral("#64777D")));
         item->setSizeHint(QSize(0, 26));
         navigation->addItem(item);
     };
     auto addPage = [this](const QString &title, QWidget *page) {
         auto *item = new QListWidgetItem(title);
-        item->setData(Qt::UserRole, mainPages.size());
+        const int pageIndex = mainPages.size();
+        item->setData(Qt::UserRole, pageIndex);
+        item->setData(Qt::UserRole + 1, title);
+        item->setToolTip(title);
+        static const QStyle::StandardPixmap icons[] = {
+            QStyle::SP_ComputerIcon, QStyle::SP_DirIcon,
+            QStyle::SP_FileDialogDetailedView, QStyle::SP_DirHomeIcon,
+            QStyle::SP_ArrowForward, QStyle::SP_FileDialogInfoView,
+            QStyle::SP_FileDialogInfoView, QStyle::SP_FileDialogContentsView,
+            QStyle::SP_FileDialogContentsView, QStyle::SP_MessageBoxInformation,
+            QStyle::SP_FileDialogDetailedView
+        };
+        if (pageIndex >= 0 && pageIndex < int(sizeof(icons) / sizeof(icons[0]))) {
+            item->setIcon(style()->standardIcon(icons[pageIndex]));
+        }
         navigation->addItem(item);
         mainPages.append(page);
         mainContent->addWidget(page);
@@ -276,6 +405,36 @@ void MainWindow::buildMainPage() {
     body->addWidget(navigation);
     body->addWidget(mainContent, 1);
     v->addLayout(body, 1);
+
+    auto applySidebarState = [this, sidebarToggle](bool collapsed) {
+        sidebarCollapsed = collapsed;
+        navigation->setFixedWidth(collapsed ? 76 : 220);
+        for (int row = 0; row < navigation->count(); ++row) {
+            auto *item = navigation->item(row);
+            if (item->data(Qt::UserRole).toInt() < 0) {
+                item->setHidden(true);
+                continue;
+            }
+            const QString title = item->data(Qt::UserRole + 1).toString();
+            item->setText(collapsed ? QString() : title);
+            item->setToolTip(title);
+        }
+        if (!collapsed) {
+            updateGroupVisibility();
+        }
+        sidebarToggle->setText(collapsed ? QStringLiteral("»") : QStringLiteral("≡"));
+        sidebarToggle->setToolTip(collapsed ? QStringLiteral("展开侧边栏")
+                                             : QStringLiteral("折叠侧边栏"));
+    };
+    connect(sidebarToggle, &QToolButton::clicked, this,
+            [this, sidebarToggle, applySidebarState] {
+        applySidebarState(!sidebarCollapsed);
+    });
+    connect(globalSearch, &QLineEdit::returnPressed, this,
+            [this, globalSearch] {
+        catalogPage->setSearchQuery(globalSearch->text().trimmed());
+        navigateToPage(1);
+    });
 
     // 切到统计/公告/日志页时自动刷新，保证看到最新数据。
     connect(mainContent, &QStackedWidget::currentChanged, this, [this](int) {
@@ -427,7 +586,7 @@ void MainWindow::updateGroupVisibility()
     int visibleInGroup = 0;
     auto flush = [&]() {
         if (headerRow >= 0) {
-            navigation->item(headerRow)->setHidden(visibleInGroup == 0);
+            navigation->item(headerRow)->setHidden(sidebarCollapsed || visibleInGroup == 0);
         }
     };
     for (int row = 0; row < navigation->count(); ++row) {
@@ -445,27 +604,37 @@ void MainWindow::updateGroupVisibility()
 
 QWidget *MainWindow::dashboardPage()
 {
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto *page = new QWidget;
+    page->setObjectName(QStringLiteral("dashboardContent"));
+    page->setStyleSheet(QStringLiteral("QWidget#dashboardContent{background:#FFFFFF;}"));
     auto *root = new QVBoxLayout(page);
     root->setContentsMargins(24, 20, 24, 20);
     root->setSpacing(18);
 
     const auto session = appContext.session();
-    auto *title = new QLabel(QStringLiteral("图书馆概览"));
-    title->setObjectName(QStringLiteral("pageTitle"));
     const QString displayName = session.displayName.isEmpty()
                                     ? session.username
                                     : session.displayName;
-    title->setText(session.role == Library::WorkerRole::Reader
-                       ? QStringLiteral("欢迎回来，%1").arg(displayName)
-                       : QStringLiteral("今日工作台"));
-    root->addWidget(title);
+    auto *header = new QHBoxLayout;
+    auto *title = new QLabel(QStringLiteral("欢迎回来，%1").arg(displayName));
+    title->setObjectName(QStringLiteral("pageTitle"));
+    auto *dateLabel = new QLabel(QDate::currentDate().toString(
+        QStringLiteral("yyyy年M月d日")));
+    dateLabel->setStyleSheet(QStringLiteral("color:#64777D;font-size:12px;"));
+    header->addWidget(title);
+    header->addStretch();
+    header->addWidget(dateLabel);
+    root->addLayout(header);
 
     auto *subtitle = new QLabel(
         session.role == Library::WorkerRole::Reader
             ? QStringLiteral("查看个人借阅进度，或继续发现感兴趣的图书。")
             : QStringLiteral("常用任务和馆藏概况一目了然。"));
-    subtitle->setStyleSheet(QStringLiteral("color:#6B7778;"));
+    subtitle->setObjectName(QStringLiteral("pageSubtitle"));
     root->addWidget(subtitle);
 
     auto *quickActions = new QHBoxLayout;
@@ -504,14 +673,18 @@ QWidget *MainWindow::dashboardPage()
                                                 : QList<int>{1, 1, 4, 5};
     for (int column = 0; column < captions.size(); ++column) {
         auto *card = new QFrame;
+        card->setMinimumHeight(116);
         card->setStyleSheet(QStringLiteral(
-            "QFrame{background:white;border:1px solid #E5E1D8;border-radius:12px;}"));
+            "QFrame{background:#FFFFFF;border:1px solid #DFEAEC;border-radius:12px;}"));
         auto *layout = new QVBoxLayout(card);
+        layout->setContentsMargins(18, 14, 18, 14);
+        layout->setSpacing(6);
         auto *caption = new QLabel(captions.at(column));
+        caption->setStyleSheet(QStringLiteral("color:#64777D;font-size:13px;"));
         dashboardCaptions[column] = caption;
         dashboardValues[column] = new QLabel(QStringLiteral("0"));
         dashboardValues[column]->setStyleSheet(
-            QStringLiteral("font-size:26px;font-weight:700;color:#1F3A44;"));
+            QStringLiteral("font-size:28px;font-weight:700;color:#176F82;"));
         layout->addWidget(caption);
         layout->addWidget(dashboardValues[column]);
         auto *openCard = new QPushButton(QStringLiteral("查看"));
@@ -524,8 +697,16 @@ QWidget *MainWindow::dashboardPage()
     }
     root->addLayout(metrics);
 
-    auto *sections = new QHBoxLayout;
-    auto *categoryBox = new QGroupBox(QStringLiteral("图书分类"));
+    auto *insights = new QHBoxLayout;
+    insights->setSpacing(14);
+    auto *trendBox = new QGroupBox(QStringLiteral("近期借阅趋势（近 7 天）"));
+    auto *trendLayout = new QVBoxLayout(trendBox);
+    trendLayout->setContentsMargins(12, 18, 12, 12);
+    dashboardTrend = new Library::Team4::TrendChart;
+    dashboardTrend->setMinimumHeight(180);
+    trendLayout->addWidget(dashboardTrend);
+
+    auto *categoryBox = new QGroupBox(QStringLiteral("图书分类分布"));
     auto *categoryLayout = new QVBoxLayout(categoryBox);
     dashboardCategories = new QListWidget;
     categoryLayout->addWidget(dashboardCategories);
@@ -533,6 +714,10 @@ QWidget *MainWindow::dashboardPage()
     dashboardCategoryEmpty->setObjectName(QStringLiteral("emptyHint"));
     dashboardCategoryEmpty->hide();
     categoryLayout->addWidget(dashboardCategoryEmpty);
+    insights->addWidget(trendBox, 2);
+    insights->addWidget(categoryBox, 1);
+    root->addLayout(insights, 1);
+
     auto *recentBox = new QGroupBox(QStringLiteral("最新入库"));
     auto *recentLayout = new QVBoxLayout(recentBox);
     dashboardLatest = new QListWidget;
@@ -541,9 +726,7 @@ QWidget *MainWindow::dashboardPage()
     dashboardLatestEmpty->setObjectName(QStringLiteral("emptyHint"));
     dashboardLatestEmpty->hide();
     recentLayout->addWidget(dashboardLatestEmpty);
-    sections->addWidget(categoryBox);
-    sections->addWidget(recentBox, 1);
-    root->addLayout(sections, 1);
+    root->addWidget(recentBox, 1);
 
     connect(dashboardCategories, &QListWidget::itemClicked, this,
             [this](QListWidgetItem *item) {
@@ -557,8 +740,9 @@ QWidget *MainWindow::dashboardPage()
             mainContent->setCurrentWidget(detailPage);
         }
     });
+    scroll->setWidget(page);
     refreshDashboard();
-    return page;
+    return scroll;
 }
 
 void MainWindow::refreshDashboard()
@@ -652,6 +836,21 @@ void MainWindow::refreshDashboard()
     }
     if (dashboardLatestEmpty) {
         dashboardLatestEmpty->setVisible(latest.isEmpty());
+    }
+    if (dashboardTrend) {
+        QList<QPair<QDate, int>> trend;
+        const QDate today = QDate::currentDate();
+        for (int offset = 6; offset >= 0; --offset) {
+            const QDate day = today.addDays(-offset);
+            int count = 0;
+            for (const auto &loan : loans) {
+                if (loan.borrowDate == day) {
+                    ++count;
+                }
+            }
+            trend.append(qMakePair(day, count));
+        }
+        dashboardTrend->setData(trend);
     }
 }
 

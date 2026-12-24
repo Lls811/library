@@ -45,7 +45,7 @@ KindPage::KindPage(KindService &kinds, QWidget *parent)
     saveButton = makeButton(QStringLiteral("保存分类"));
     clearButton = makeButton(QStringLiteral("新建分类"));
     modeLabel = new QLabel;
-    modeLabel->setStyleSheet(QStringLiteral("color:#555555;"));
+    modeLabel->setStyleSheet(QStringLiteral("color:#64777D;"));
 
     auto *buttonRow = new QHBoxLayout;
     buttonRow->addWidget(modeLabel);
@@ -63,7 +63,7 @@ KindPage::KindPage(KindService &kinds, QWidget *parent)
         QStringLiteral("单击表格行可把分类载入上方编辑；停用分类后，已有图书仍可查询，"
                        "但不能再用该分类新增图书。"));
     hint->setWordWrap(true);
-    hint->setStyleSheet(QStringLiteral("color:#666666;"));
+    hint->setStyleSheet(QStringLiteral("color:#64777D;"));
     layout->addWidget(hint);
 
     table = new QTableWidget;
@@ -82,7 +82,7 @@ KindPage::KindPage(KindService &kinds, QWidget *parent)
 
     auto *bottom = new QHBoxLayout;
     summaryLabel = new QLabel;
-    summaryLabel->setStyleSheet(QStringLiteral("color:#555555;"));
+    summaryLabel->setStyleSheet(QStringLiteral("color:#64777D;"));
     disableButton = makeButton(QStringLiteral("停用"));
     enableButton = makeButton(QStringLiteral("启用"));
     removeButton = makeButton(QStringLiteral("删除"));
@@ -94,7 +94,7 @@ KindPage::KindPage(KindService &kinds, QWidget *parent)
     layout->addLayout(bottom);
 
     statusLabel = new QLabel;
-    statusLabel->setStyleSheet(QStringLiteral("color:#1f6f3f;"));
+    statusLabel->setStyleSheet(QStringLiteral("color:#299D70;"));
     layout->addWidget(statusLabel);
 
     connect(saveButton, &QPushButton::clicked, this, &KindPage::saveKind);

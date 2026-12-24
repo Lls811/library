@@ -1,5 +1,7 @@
 # 界面整改：7 条建议落地说明
 
+> 本文记录上一轮 7 条建议；当前配色、主框架和登录页已按 [ui_modernization.md](./ui_modernization.md) 继续升级，实际效果以当前代码为准。
+
 本轮按“全部 7 条”整改了主框架和页面，改动集中在 `src/mainwindow.*`、`src/mainwindow_pages.cpp`、`src/mainwindow_users.cpp`、`src/mainwindow_auth.cpp`。
 
 ## 1. 统一界面规范

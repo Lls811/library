@@ -17,9 +17,9 @@ QPixmap coverPixmap(const Book &book)
     }
     if (cover.isNull()) {
         cover = QPixmap(240, 320);
-        cover.fill(QColor("#E9E4D9"));
+        cover.fill(QColor("#E6F0F2"));
         QPainter painter(&cover);
-        painter.setPen(QColor("#647278"));
+        painter.setPen(QColor("#64777D"));
         painter.drawText(cover.rect().adjusted(12, 12, -12, -12), Qt::AlignCenter,
                          QStringLiteral("暂无封面"));
     }
@@ -52,7 +52,7 @@ BookDetailPage::BookDetailPage(const QList<Book> &books, QWidget *parent)
     coverLabel->setFixedSize(240, 320);
     coverLabel->setAlignment(Qt::AlignCenter);
     coverLabel->setStyleSheet(QStringLiteral(
-        "background:#E9E4D9;border:1px solid #DDD6C8;border-radius:12px;"));
+        "background:#E6F0F2;border:1px solid #D8E6E9;border-radius:12px;"));
     content->addWidget(coverLabel, 0, Qt::AlignTop);
 
     auto *information = new QVBoxLayout;

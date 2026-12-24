@@ -68,7 +68,7 @@ BookPage::BookPage(BookService &books, KindService &kinds, QWidget *parent)
     // 第二行：库存汇总和写操作按钮。
     auto *actions = new QHBoxLayout;
     summaryLabel = new QLabel;
-    summaryLabel->setStyleSheet(QStringLiteral("color:#555555;"));
+    summaryLabel->setStyleSheet(QStringLiteral("color:#64777D;"));
 
     addButton = makeButton(QStringLiteral("新增图书"));
     editButton = makeButton(QStringLiteral("编辑"));
@@ -108,7 +108,7 @@ BookPage::BookPage(BookService &books, KindService &kinds, QWidget *parent)
 
     detailTitle = new QLabel;
     detailTitle->setWordWrap(true);
-    detailTitle->setStyleSheet(QStringLiteral("font-size:17px;font-weight:600;color:#1f4e79;"));
+    detailTitle->setStyleSheet(QStringLiteral("font-size:17px;font-weight:600;color:#176F82;"));
     detailAuthor = new QLabel;
     detailKind = new QLabel;
     detailStock = new QLabel;
@@ -116,7 +116,7 @@ BookPage::BookPage(BookService &books, KindService &kinds, QWidget *parent)
     detailState = new QLabel;
     detailKindInfo = new QLabel;
     detailKindInfo->setWordWrap(true);
-    detailKindInfo->setStyleSheet(QStringLiteral("color:#666666;"));
+    detailKindInfo->setStyleSheet(QStringLiteral("color:#64777D;"));
 
     detailsLayout->addWidget(detailTitle);
     detailsLayout->addWidget(detailAuthor);
@@ -136,7 +136,7 @@ BookPage::BookPage(BookService &books, KindService &kinds, QWidget *parent)
     layout->addWidget(splitter, 1);
 
     statusLabel = new QLabel;
-    statusLabel->setStyleSheet(QStringLiteral("color:#1f6f3f;"));
+    statusLabel->setStyleSheet(QStringLiteral("color:#299D70;"));
     layout->addWidget(statusLabel);
 
     connect(queryButton, &QPushButton::clicked, this, &BookPage::applyFilter);
@@ -637,7 +637,7 @@ bool BookPage::showBookDialog(Book &book, const QString &dialogTitle)
     if (book.id > 0) {
         auto *hint = new QLabel(QStringLiteral("已借出 %1 册，总量不能小于该值。").arg(borrowed));
         hint->setWordWrap(true);
-        hint->setStyleSheet(QStringLiteral("color:#666666;"));
+        hint->setStyleSheet(QStringLiteral("color:#64777D;"));
         form->addRow(QStringLiteral("提示"), hint);
     }
 

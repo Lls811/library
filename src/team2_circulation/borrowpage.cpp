@@ -323,7 +323,7 @@ void BorrowPage::refreshLoanTable()
         loanTable->setItem(row, 4, new QTableWidgetItem(QString::number(view.loan.renewCount)));
         auto *statusItem = new QTableWidgetItem(view.statusText());
         if (view.overdue) {
-            statusItem->setForeground(QBrush(QColor(QStringLiteral("#B23B3B"))));
+            statusItem->setForeground(QBrush(QColor(QStringLiteral("#D9534F"))));
         }
         loanTable->setItem(row, 5, statusItem);
         loanTable->setItem(row, 6, new QTableWidgetItem(view.fineText()));
@@ -369,7 +369,7 @@ void BorrowPage::refreshReservationTable()
                       .arg(service.queuePosition(reservation.bookId, reservation.id))
                 : text);
         if (reservation.state == ReservationState::Ready) {
-            stateItem->setForeground(QBrush(QColor(QStringLiteral("#1F6B4A"))));
+            stateItem->setForeground(QBrush(QColor(QStringLiteral("#299D70"))));
         }
         reservationTable->setItem(row, 4, stateItem);
         reservationTable->setItem(row, 5, new QTableWidgetItem(

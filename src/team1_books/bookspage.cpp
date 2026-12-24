@@ -23,9 +23,9 @@ QIcon bookIcon(const Book &book, const QSize &size)
     }
     if (cover.isNull()) {
         cover = QPixmap(size);
-        cover.fill(QColor("#E9E4D9"));
+        cover.fill(QColor("#E6F0F2"));
         QPainter painter(&cover);
-        painter.setPen(QColor("#647278"));
+        painter.setPen(QColor("#64777D"));
         painter.drawText(cover.rect().adjusted(8, 8, -8, -8), Qt::AlignCenter,
                          QStringLiteral("暂无封面"));
     }
@@ -113,6 +113,13 @@ BooksPage::BooksPage(const QList<Book> &books, QWidget *parent)
     });
 
     refresh();
+}
+
+void BooksPage::setSearchQuery(const QString &query)
+{
+    if (searchEdit) {
+        searchEdit->setText(query);
+    }
 }
 
 void BooksPage::refresh()

@@ -66,11 +66,11 @@ void TrendChart::paintEvent(QPaintEvent *)
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.fillRect(rect(), Qt::white);
 
-    painter.setPen(QPen(QColor("#E5E7EB"), 1));
+    painter.setPen(QPen(QColor("#DFEAEC"), 1));
     painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 6, 6);
 
     if (points.isEmpty()) {
-        painter.setPen(QColor("#9CA3AF"));
+        painter.setPen(QColor("#9AA9AC"));
         painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("暂无借阅数据"));
         return;
     }
@@ -88,10 +88,10 @@ void TrendChart::paintEvent(QPaintEvent *)
     for (int level = 0; level <= 4; ++level) {
         const double ratio = level / 4.0;
         const double y = plot.bottom() - plot.height() * ratio;
-        painter.setPen(QPen(QColor("#EEF2F7"), 1));
+        painter.setPen(QPen(QColor("#E6F0F2"), 1));
         painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
 
-        painter.setPen(QColor("#6B7280"));
+        painter.setPen(QColor("#64777D"));
         painter.drawText(QRectF(0, y - 8, 40, 16),
                          Qt::AlignRight | Qt::AlignVCenter,
                          QString::number(qRound(maxValue * ratio)));
@@ -102,7 +102,7 @@ void TrendChart::paintEvent(QPaintEvent *)
     const double barWidth = std::max(2.0, slot * 0.55);
 
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor("#3B82F6"));
+    painter.setBrush(QColor("#198CA5"));
     for (int index = 0; index < count; ++index) {
         const double height = plot.height() * points.at(index).second / double(maxValue);
         if (height <= 0) {
@@ -116,7 +116,7 @@ void TrendChart::paintEvent(QPaintEvent *)
     }
 
     painter.setBrush(Qt::NoBrush);
-    painter.setPen(QColor("#6B7280"));
+    painter.setPen(QColor("#64777D"));
     const int step = std::max(1, count / 7);
     for (int index = 0; index < count; index += step) {
         const double centerX = plot.left() + slot * index + slot / 2.0;

@@ -27,6 +27,10 @@ class QStackedWidget;
 class QTableWidget;
 class QLabel;
 class QWidget;
+
+namespace Library::Team4 {
+class TrendChart;
+}
 // 主窗口只负责界面展示、用户输入校验和业务流程编排。
 // 领域数据由 domain.h 定义，数据库操作由 LibraryDatabase 完成。
 class MainWindow : public QMainWindow
@@ -76,6 +80,9 @@ private:
     QLabel *dashboardLatestEmpty = nullptr;
     QListWidget *dashboardCategories = nullptr;
     QToolButton *profileButton = nullptr;
+    QToolButton *notificationButton = nullptr;
+    Library::Team4::TrendChart *dashboardTrend = nullptr;
+    bool sidebarCollapsed = false;
     QTableWidget *readerTable = nullptr;
     QTableWidget *workerTable = nullptr;
     QLabel *readerEmptyHint = nullptr;

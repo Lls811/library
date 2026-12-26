@@ -15,12 +15,13 @@
 
 ## 2. 图书与分类
 
-- **浏览**：目录支持分类、书名/作者/出版社/ISBN、可借/下架筛选；详情展示元数据、封面占位、可借状态、借阅/预约入口。
-- **管理**：`BookPage` 支持新增、编辑、下架/恢复、删除前的表单校验；`KindPage` 支持分类新增、编辑、启停、删除。
+- **浏览**：目录支持分类、书名/作者/出版社/ISBN、可借/下架筛选；详情展示元数据、数据库封面、可借状态、借阅/预约入口。封面由 `BookCover` 公共控件从 `Book.coverData` 渲染，无封面时显示占位。
+- **管理**：`BookPage` 支持新增、编辑、下架/恢复、删除前的表单校验；编辑框可选择/清除封面图片并预览，图片压缩后写入 `books.cover_data`（`cover_path` 只存文件名），多客户端看到同一张封面；`KindPage` 支持分类新增、编辑、启停、删除。
+- **封面格式**：文件选择器的过滤器与提示由 `QImageReader::supportedImageFormats()` 动态生成，只列出本机 Qt 真正能解码的格式（缺少 `qwebp` 插件时不列 WEBP，并提示另存为 PNG/JPG）；`BookCover::fromFile` 用 `QImageReader` 读取、处理 EXIF 旋转、等比缩放至 800×1200、透明铺白，优先编码为 Qt 内置的 PNG（>4 MB 时降级 JPEG 或缩小尺寸），入库前自检字节可解码，保证「能上传即可显示」。旧库仅存本地路径的封面在编辑时自动转码入库。
 - **规则**：书名/总量/分类校验；总量不能小于已借出册数；已有借阅或预约历史的图书不能物理删除；借空的图书可预约；分类改名同步关联图书；停用分类不能用于新增图书，但已有图书仍可编辑。
 - **授权**：图书/分类所有写操作要求 `canManageBooks`；未登录返回 `Unauthenticated`，读者等无权角色返回 `Forbidden`。
 - **错误与完整加载**：`BookApplicationService::searchBooks` 返回带 `totalItems` 的 `QueryResult`；`searchAllBooks` 用于目录/详情需要全量书目的场景；`summary()` 也返回 `QueryResult<StockSummary>`。
-- **测试**：`team1_book_service_test` 覆盖字段保存、分页/下架恢复、分类改名及冲突；`team1_books_test` 覆盖目录筛选、搜索、空状态、详情和借阅权限按钮。
+- **测试**：`team1_book_service_test` 覆盖字段保存、分页/下架恢复、分类改名及冲突；`team1_books_test` 覆盖目录筛选、搜索、空状态、详情、借阅权限按钮与入库封面字节渲染，以及支持格式清单、不支持格式的报错提示、各格式上传渲染与透明图铺白。
 
 主要文件：`src/application/BookApplicationService.*`、`src/application/ports/Repositories.h`、`src/infrastructure/repositories/MySqlBookRepository.*`、`src/presentation/pages/{bookspage,bookdetailpage,bookpage,kindpage}.*`。
 
@@ -28,7 +29,7 @@
 
 ### 3.1 操作与规则
 
-- **借书**：读者存在且启停/黑名单合法；图书未下架且有库存；同一读者没有未归还的同一本书；有待取预约时必须由预约读者办理。成功后新增借阅记录、扣减库存、履约本人待取预约、递增版本。
+- **借书**：读者存在且启停/黑名单合法（应用层 `requireBorrowableReader` 与仓储事务双重拦截，借阅/预约/续借统一生效）；图书未下架且有库存；同一读者没有未归还的同一本书；有待取预约时必须由预约读者办理。成功后新增借阅记录、扣减库存、履约本人待取预约、递增版本。
 - **还书**：标记已归还并记录归还日期，库存恢复不超过总册数，按队列顺序把 `Waiting` 提升为 `Ready`；重复归还不会重复增加库存。
 - **续借**：已逾期、达到 `maxRenewals`、或存在其他读者排队（`Waiting`/`Ready`）时拒绝；通过后应还日期在原到期日上增加 `loanDays`，续借次数加一。
 - **预约/取消**：只有 `available == 0` 的图书允许预约；同一读者同一本书不能重复进行中预约；`Waiting → Ready → Fulfilled`，`Waiting/Ready` 可取消为 `Cancelled`；释放 `Ready` 或还书时按排队顺序补充可晋升名额。
@@ -58,7 +59,8 @@
 - `UserApplicationService` 同时实现 `IUserService`、`IWorkerService`：读者维护要求 `canManageReaders`（仅馆员）；人员管理要求 `canManageWorkers`（管理员），其中普通管理员只可维护馆员，初始超级管理员可维护管理员账号。
 - 普通管理员不能新增/编辑/启停/重置其他管理员，也不能把馆员提升为管理员；初始超级管理员不能降级或停用；不能停用当前登录账号。
 - 读者/馆员/管理员修改本人密码允许自助；初始超级管理员可修改其他账号密码；越权返回 `Forbidden`。
-- 人员管理页面 `WorkerManagementPage` 采用与图书管理页一致的模式：顶部搜索/角色/状态筛选、汇总与操作按钮、左侧表格 + 右侧详情、弹窗编辑、操作后刷新并聚焦当前人员。
+- 人员管理页面 `WorkerManagementPage` 采用与图书管理页一致的模式：顶部搜索/角色/状态筛选、汇总与操作按钮、左侧表格 + 右侧详情、弹窗编辑、操作后刷新并聚焦当前人员。右下方「读者黑名单」面板通过 `UserApplicationService::blacklistedReaders()` 同步馆员维护的黑名单（含跨客户端版本轮询刷新）。
+- 读者管理页 `ReaderManagementPage` 的黑名单列、按钮文案和借阅页读者下拉框均读取完整账号状态；`MySqlUserRepository::search` 会返回 `enabled`/`blacklisted`/`last_login` 等字段，黑名单变化通过 `dataChanged`/`loansChanged` 立即刷新借阅页、人员管理页、统计与首页。
 - 数据库 `workers.is_super_admin` 由迁移在首次安装/升级时保障；初始超级管理员默认 `admin/admin`。
 - 密码采用带随机盐的 **PBKDF2-HMAC-SHA256**（120,000 次迭代）保存，不存明文。
 

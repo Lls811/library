@@ -96,9 +96,12 @@ OperationResult MySqlUserRepository::search(const QString &keyword, const PageRe
     result = {};
     result.request = page;
     result.totalItems = count.value(0).toInt();
+    // 列表必须带上账号状态字段：读者管理表格、借阅页读者下拉框和跨客户端同步
+    // 都依赖这一份快照判断启用/黑名单，缺失时会把黑名单读者当成正常读者。
     QSqlQuery query(*db());
     query.prepare(QStringLiteral(
-        "SELECT r.id,r.name,r.type,r.phone,u.username FROM readers r LEFT JOIN users u ON u.id=r.id "
+        "SELECT r.id,r.name,r.type,r.phone,u.username,u.password_salt,u.password_hash,"
+        "u.enabled,u.blacklisted,u.last_login FROM readers r LEFT JOIN users u ON u.id=r.id "
         "%1 ORDER BY r.id LIMIT ? OFFSET ?").arg(where));
     bindFilter(query);
     query.addBindValue(page.pageSize);
@@ -111,6 +114,11 @@ OperationResult MySqlUserRepository::search(const QString &keyword, const PageRe
         reader.type = query.value(2).toString();
         reader.phone = query.value(3).toString();
         reader.username = query.value(4).toString();
+        reader.passwordSalt = query.value(5).toByteArray();
+        reader.passwordHash = query.value(6).toByteArray();
+        reader.enabled = query.value(7).isNull() ? true : query.value(7).toBool();
+        reader.blacklisted = query.value(8).toBool();
+        reader.lastLogin = query.value(9).toDateTime();
         result.items.append(reader);
     }
     return OperationResult::success();

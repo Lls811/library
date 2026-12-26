@@ -14,6 +14,7 @@ class UserApplicationService;
 
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QTableWidget;
 
 class ReaderManagementPage final : public QWidget
@@ -33,6 +34,7 @@ signals:
 
 private:
     std::optional<Reader> selectedReader();
+    void syncBlacklistButton();
     void addReader();
     void editReader();
     void toggleReaderEnabled();
@@ -49,6 +51,7 @@ private:
     QLineEdit *passwordEdit = nullptr;
     QTableWidget *table = nullptr;
     QLabel *statusLabel = nullptr;
+    QPushButton *blacklistButton = nullptr;
 };
 
 #endif

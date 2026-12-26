@@ -1,6 +1,6 @@
-#include "presentation/style/styletokens.h"
 #include "presentation/pages/bookdetailpage.h"
 
+#include "presentation/widgets/bookcover.h"
 #include "presentation/widgets/statusbadge.h"
 
 #include <QHBoxLayout>
@@ -15,19 +15,7 @@ namespace {
 
 QPixmap coverPixmap(const Book &book)
 {
-    QPixmap cover;
-    if (!book.coverPath.isEmpty()) {
-        cover.load(book.coverPath);
-    }
-    if (cover.isNull()) {
-        cover = QPixmap(240, 320);
-        cover.fill(Library::Presentation::Tokens::Soft);
-        QPainter painter(&cover);
-        painter.setPen(Library::Presentation::Tokens::Heading);
-        painter.drawText(cover.rect().adjusted(12, 12, -12, -12), Qt::AlignCenter,
-                         QStringLiteral("暂无封面"));
-    }
-    return cover;
+    return Library::Presentation::BookCover::pixmap(book, QSize(240, 320));
 }
 
 QString displayValue(const QString &value)

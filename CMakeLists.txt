@@ -74,6 +74,8 @@ set(LIBRARY_PRESENTATION_WIDGET_SOURCES
     src/presentation/widgets/chartwidget.h
     src/presentation/widgets/commonwidgets.cpp
     src/presentation/widgets/commonwidgets.h
+    src/presentation/widgets/bookcover.cpp
+    src/presentation/widgets/bookcover.h
     src/presentation/widgets/tablekit.cpp
     src/presentation/widgets/tablekit.h
 )

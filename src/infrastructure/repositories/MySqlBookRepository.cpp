@@ -11,7 +11,10 @@ namespace {
 
 constexpr auto kBookColumns =
     "id,title,author,category,total,available,publisher,isbn,published_at,page_count,"
-    "description,cover_path,location,tags,archived";
+    "description,cover_path,location,tags,archived,cover_data";
+constexpr auto kBookStateColumns =
+    "title,author,category,total,available,publisher,isbn,published_at,page_count,"
+    "description,cover_path,location,tags,archived,cover_data";
 
 Book bookFromQuery(const QSqlQuery &query)
 {
@@ -26,6 +29,7 @@ Book bookFromQuery(const QSqlQuery &query)
     book.location = query.value(12).toString();
     book.tags = query.value(13).toString().split(QChar(0x1f), Qt::SkipEmptyParts);
     book.archived = query.value(14).toBool();
+    book.coverData = query.value(15).toByteArray();
     return book;
 }
 
@@ -44,7 +48,8 @@ bool sameBook(const QSqlQuery &query, const Book &expected)
            && query.value(10).toString() == expected.coverPath
            && query.value(11).toString() == expected.location
            && query.value(12).toString() == expected.tags.join(QChar(0x1f))
-           && query.value(13).toBool() == expected.archived;
+           && query.value(13).toBool() == expected.archived
+           && query.value(14).toByteArray() == expected.coverData;
 }
 
 } // namespace
@@ -95,9 +100,8 @@ OperationResult MySqlBookRepository::save(const Book &book, bool isNew, const Bo
     int available = book.total;
     if (!isNew) {
         QSqlQuery current(*db());
-        current.prepare(QStringLiteral("SELECT title,author,category,total,available,publisher,"
-                                       "isbn,published_at,page_count,description,cover_path,"
-                                       "location,tags,archived FROM books WHERE id=? FOR UPDATE"));
+        current.prepare(QStringLiteral("SELECT %1 FROM books WHERE id=? FOR UPDATE")
+                            .arg(QLatin1String(kBookStateColumns)));
         current.addBindValue(book.id);
         if (!current.exec()) return failure(current.lastError().text());
         if (!current.next()) {
@@ -119,10 +123,10 @@ OperationResult MySqlBookRepository::save(const Book &book, bool isNew, const Bo
     query.prepare(isNew
         ? QStringLiteral("INSERT INTO books(id,title,author,category,total,available,publisher,"
                          "isbn,published_at,page_count,description,cover_path,location,tags,"
-                         "archived) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+                         "archived,cover_data) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         : QStringLiteral("UPDATE books SET title=?,author=?,category=?,total=?,available=?,"
                          "publisher=?,isbn=?,published_at=?,page_count=?,description=?,"
-                         "cover_path=?,location=?,tags=? WHERE id=?"));
+                         "cover_path=?,location=?,tags=?,cover_data=? WHERE id=?"));
     if (isNew) query.addBindValue(book.id);
     query.addBindValue(book.title);
     query.addBindValue(book.author);
@@ -134,11 +138,16 @@ OperationResult MySqlBookRepository::save(const Book &book, bool isNew, const Bo
     query.addBindValue(book.publishedAt.isValid() ? QVariant(book.publishedAt) : QVariant());
     query.addBindValue(book.pageCount);
     query.addBindValue(book.description);
-    query.addBindValue(book.coverPath);
+    query.addBindValue(book.coverPath.isEmpty() ? QVariant() : QVariant(book.coverPath));
     query.addBindValue(book.location);
     query.addBindValue(book.tags.join(QChar(0x1f)));
-    if (!isNew) query.addBindValue(book.id);
-    else query.addBindValue(book.archived);
+    if (!isNew) {
+        query.addBindValue(book.coverData.isEmpty() ? QVariant() : QVariant(book.coverData));
+        query.addBindValue(book.id);
+    } else {
+        query.addBindValue(book.archived);
+        query.addBindValue(book.coverData.isEmpty() ? QVariant() : QVariant(book.coverData));
+    }
     if (!query.exec()) return failure(query.lastError().text());
     if (!incrementRevision(QStringLiteral("core"), error) || !transaction.commit()) {
         return failure(error.isEmpty() ? db()->lastError().text() : error);
@@ -161,9 +170,8 @@ OperationResult MySqlBookRepository::remove(const Book &expected)
     if (!query.exec()) return failure(query.lastError().text());
     if (query.numRowsAffected() != 1) {
         QSqlQuery current(*db());
-        current.prepare(QStringLiteral("SELECT title,author,category,total,available,publisher,"
-                                       "isbn,published_at,page_count,description,cover_path,"
-                                       "location,tags,archived FROM books WHERE id=? FOR UPDATE"));
+        current.prepare(QStringLiteral("SELECT %1 FROM books WHERE id=? FOR UPDATE")
+                            .arg(QLatin1String(kBookStateColumns)));
         current.addBindValue(expected.id);
         if (!current.exec()) return failure(current.lastError().text());
         if (!current.next()) return failure(QStringLiteral("图书不存在，无法删除。"), ErrorCode::NotFound);

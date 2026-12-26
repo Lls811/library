@@ -1,6 +1,7 @@
 #include "presentation/pages/bookpage.h"
 #include "presentation/widgets/confirmdialog.h"
 #include "presentation/widgets/tablekit.h"
+#include "presentation/widgets/bookcover.h"
 #include "presentation/style/styletokens.h"
 
 #include <QBrush>
@@ -11,6 +12,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -629,21 +631,84 @@ bool BookPage::showBookDialog(Book &book, const QString &dialogTitle)
     pageCountBox->setRange(0, 999999);
     pageCountBox->setValue(book.pageCount);
     auto *locationEdit = new QLineEdit(book.location);
-    auto *coverEdit = new QLineEdit(book.coverPath);
-    auto *chooseCoverButton = makeButton(QStringLiteral("选择…"));
+    // 封面选择的是本地图片文件，保存的是压缩后的图片字节（books.cover_data），
+    // 不再把客户端本地路径写进数据库，保证任意客户端都能看到同一张封面。
+    QByteArray coverBytes = book.coverData;
+    // 数据库只存文件名用于展示来源，绝不写客户端绝对路径。
+    QString coverName = QFileInfo(book.coverPath).fileName();
+    bool legacyCoverImported = false;
+    if (coverBytes.isEmpty() && !book.coverPath.isEmpty() && QFileInfo(book.coverPath).isFile()) {
+        // 升级前旧库只有本地路径：编辑时自动把图片转码入库，避免换客户端后封面消失。
+        QString importError;
+        const auto imported = BookCover::fromFile(book.coverPath, &importError);
+        if (!imported.isEmpty()) {
+            coverBytes = imported;
+            legacyCoverImported = true;
+        }
+    }
+    auto *coverPreview = new QLabel;
+    coverPreview->setObjectName(QStringLiteral("bookCoverPreview"));
+    coverPreview->setFixedSize(96, 128);
+    coverPreview->setAlignment(Qt::AlignCenter);
+    auto *coverNameLabel = new QLabel;
+    coverNameLabel->setObjectName(QStringLiteral("uiMuted"));
+    coverNameLabel->setWordWrap(true);
+    auto *chooseCoverButton = makeButton(QStringLiteral("选择图片…"));
+    auto *clearCoverButton = makeButton(QStringLiteral("清除封面"), QStringLiteral("ghost"));
     auto *coverRow = new QWidget;
     auto *coverLayout = new QHBoxLayout(coverRow);
     coverLayout->setContentsMargins(0, 0, 0, 0);
-    coverLayout->addWidget(coverEdit, 1);
-    coverLayout->addWidget(chooseCoverButton);
-    connect(chooseCoverButton, &QPushButton::clicked, &dialog, [&dialog, coverEdit] {
+    coverLayout->setSpacing(10);
+    coverLayout->addWidget(coverPreview, 0, Qt::AlignTop);
+    auto *coverActions = new QVBoxLayout;
+    coverActions->setContentsMargins(0, 0, 0, 0);
+    coverActions->setSpacing(6);
+    coverActions->addWidget(coverNameLabel);
+    coverActions->addWidget(chooseCoverButton);
+    coverActions->addWidget(clearCoverButton);
+    coverActions->addStretch();
+    coverLayout->addLayout(coverActions, 1);
+    auto updateCoverPreview = [&] {
+        Book preview = book;
+        preview.coverData = coverBytes;
+        preview.coverPath.clear();  // 预览只读数据库字节，不再回退本地路径
+        const QPixmap image = BookCover::pixmap(preview, QSize(96, 128));
+        coverPreview->setPixmap(image.scaled(coverPreview->size(), Qt::KeepAspectRatio,
+                                             Qt::SmoothTransformation));
+        const QString webpHint = BookCover::supportedFormats().contains(QStringLiteral("webp"))
+            ? QString()
+            : QStringLiteral(" WEBP 请另存为 PNG/JPG 后再选。");
+        QString text = coverBytes.isEmpty()
+            ? QStringLiteral("未设置封面。选择图片后会保存到数据库；支持 %1。%2")
+                  .arg(BookCover::formatsText(), webpHint)
+            : QStringLiteral("封面：%1 · 图片随图书保存到数据库").arg(coverName);
+        if (legacyCoverImported) text += QStringLiteral("（旧本地封面已自动转换）");
+        coverNameLabel->setText(text);
+        clearCoverButton->setEnabled(!coverBytes.isEmpty() || !coverName.isEmpty());
+    };
+    connect(chooseCoverButton, &QPushButton::clicked, &dialog, [&] {
+        // 过滤器由 Qt 运行时实际可用的解码器生成，不谎报本机无法读取的格式。
         const auto path = QFileDialog::getOpenFileName(
-            &dialog, QStringLiteral("选择图书封面"), coverEdit->text(),
-            QStringLiteral("图片文件 (*.png *.jpg *.jpeg *.bmp *.webp)"));
-        if (!path.isEmpty()) {
-            coverEdit->setText(path);
+            &dialog, QStringLiteral("选择图书封面"), {}, BookCover::fileFilter());
+        if (path.isEmpty()) return;
+        QString coverError;
+        const auto bytes = BookCover::fromFile(path, &coverError);
+        if (bytes.isEmpty()) {
+            QMessageBox::warning(&dialog, QStringLiteral("封面图片"), coverError);
+            return;
         }
+        coverBytes = bytes;
+        coverName = QFileInfo(path).fileName();
+        legacyCoverImported = false;
+        updateCoverPreview();
     });
+    connect(clearCoverButton, &QPushButton::clicked, &dialog, [&] {
+        coverBytes.clear();
+        coverName.clear();
+        legacyCoverImported = false;
+        updateCoverPreview();
+    });
+    updateCoverPreview();
     auto *descriptionEdit = new QPlainTextEdit;
     descriptionEdit->setPlainText(book.description);
     descriptionEdit->setMaximumHeight(110);
@@ -660,7 +725,7 @@ bool BookPage::showBookDialog(Book &book, const QString &dialogTitle)
     form->addRow(QStringLiteral("出版日期"), publishedEdit);
     form->addRow(QStringLiteral("页数"), pageCountBox);
     form->addRow(QStringLiteral("馆藏位置"), locationEdit);
-    form->addRow(QStringLiteral("封面路径"), coverRow);
+    form->addRow(QStringLiteral("封面图片"), coverRow);
     form->addRow(QStringLiteral("内容简介"), descriptionEdit);
     form->addRow(QStringLiteral("标签"), tagsEdit);
     if (book.id > 0) {
@@ -706,7 +771,8 @@ bool BookPage::showBookDialog(Book &book, const QString &dialogTitle)
     book.publishedAt = publishedAt;
     book.pageCount = pageCountBox->value();
     book.location = locationEdit->text().trimmed();
-    book.coverPath = coverEdit->text().trimmed();
+    book.coverData = coverBytes;
+    book.coverPath = coverName;
     book.description = descriptionEdit->toPlainText().trimmed();
     book.tags.clear();
     for (const auto &tag : tagsEdit->text().split(QLatin1Char(','), Qt::SkipEmptyParts)) {

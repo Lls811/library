@@ -19,6 +19,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
+#include <QStringList>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -153,6 +154,27 @@ WorkerManagementPage::WorkerManagementPage(
     detailsLayout->addWidget(detailNote);
     detailsLayout->addStretch();
 
+    // 人员管理界面同步展示馆员维护的读者黑名单：跨客户端变更后由 refresh() 重查。
+    auto *rightPane = new QWidget;
+    rightPane->setMinimumWidth(270);
+    auto *rightPaneLayout = new QVBoxLayout(rightPane);
+    rightPaneLayout->setContentsMargins(0, 0, 0, 0);
+    rightPaneLayout->setSpacing(12);
+    rightPaneLayout->addWidget(details, 1);
+    auto *blacklistBox = new QGroupBox(QStringLiteral("读者黑名单"), rightPane);
+    blacklistBox->setObjectName(QStringLiteral("workerBlacklistPanel"));
+    auto *blacklistLayout = new QVBoxLayout(blacklistBox);
+    blacklistSummary = new QLabel;
+    blacklistSummary->setObjectName(QStringLiteral("workerBlacklistSummary"));
+    blacklistSummary->setWordWrap(true);
+    blacklistNames = new QLabel;
+    blacklistNames->setObjectName(QStringLiteral("workerBlacklistNames"));
+    blacklistNames->setWordWrap(true);
+    blacklistNames->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    blacklistLayout->addWidget(blacklistSummary);
+    blacklistLayout->addWidget(blacklistNames);
+    rightPaneLayout->addWidget(blacklistBox);
+
     auto *tablePane = new QWidget;
     auto *tablePaneLayout = new QVBoxLayout(tablePane);
     tablePaneLayout->setContentsMargins(0, 0, 0, 0);
@@ -164,7 +186,7 @@ WorkerManagementPage::WorkerManagementPage(
 
     auto *splitter = new QSplitter(Qt::Horizontal);
     splitter->addWidget(tablePane);
-    splitter->addWidget(details);
+    splitter->addWidget(rightPane);
     splitter->setStretchFactor(0, 4);
     splitter->setStretchFactor(1, 1);
     splitter->setChildrenCollapsible(false);
@@ -262,6 +284,7 @@ void WorkerManagementPage::refresh()
     if (keepId > 0) focusWorker(keepId);
     updateSummary();
     updateDetails();
+    updateBlacklistPanel();
     updateActionState();
 }
 
@@ -335,6 +358,34 @@ void WorkerManagementPage::updateSummary()
         text += QStringLiteral(" · 含初始超级管理员 %1 人").arg(summary.superAdministrators);
     }
     summaryLabel->setText(text);
+}
+
+void WorkerManagementPage::updateBlacklistPanel()
+{
+    if (!blacklistSummary || !blacklistNames) return;
+    const auto result = workerService.blacklistedReaders();
+    if (!result.ok) {
+        blacklistSummary->setText(QStringLiteral("黑名单加载失败：%1").arg(result.message));
+        blacklistNames->clear();
+        return;
+    }
+    blacklistSummary->setText(QStringLiteral("共 %1 人 · 与读者管理实时同步")
+                                  .arg(result.items.size()));
+    QStringList labels;
+    for (const auto &reader : result.items) {
+        labels.append(QStringLiteral("%1（%2）")
+                          .arg(reader.name.isEmpty() ? reader.username : reader.name)
+                          .arg(reader.id));
+    }
+    const QString full = labels.join(QStringLiteral("、"));
+    blacklistNames->setToolTip(full);
+    constexpr int kVisible = 8;
+    if (labels.size() > kVisible) {
+        labels = labels.mid(0, kVisible);
+        labels.append(QStringLiteral("等 %1 人").arg(result.items.size()));
+    }
+    blacklistNames->setText(labels.isEmpty() ? QStringLiteral("当前没有黑名单读者。")
+                                             : labels.join(QStringLiteral("、")));
 }
 
 void WorkerManagementPage::updateDetails()

@@ -2,6 +2,7 @@
 
 #include "presentation/dialogs/databasesetupdialog.h"
 #include "presentation/style/styletokens.h"
+#include "presentation/widgets/bookcover.h"
 #include "presentation/widgets/statusbadge.h"
 
 #include <QAction>
@@ -187,6 +188,24 @@ QPoint mouseGlobal(QMouseEvent *event)
 #else
     return event->globalPos();
 #endif
+}
+
+// 递归清空抽屉布局：嵌套 QHBoxLayout 里的 QLabel 也是布局项而非 widget 项，
+// 只 delete item->widget() 会让旧字段文字残留在 bodyWidget 上，与新内容重叠成重影。
+void clearDrawerLayout(QLayout *layout)
+{
+    if (!layout) return;
+    QLayoutItem *item = nullptr;
+    while ((item = layout->takeAt(0)) != nullptr) {
+        if (QLayout *child = item->layout()) clearDrawerLayout(child);
+        if (QWidget *widget = item->widget()) {
+            widget->hide();
+            widget->deleteLater();
+        }
+        // QLayout 是 QObject，deleteLater 与 QLayoutItem 析构中的即时删除互不冲突。
+        if (QLayout *child = item->layout()) child->deleteLater();
+        delete item;
+    }
 }
 
 } // namespace
@@ -622,7 +641,13 @@ void MainWindow::buildMainPage()
     addPage(QStringLiteral("借阅管理"), new QWidget);
     readerManagementPage = new ReaderManagementPage(services.userService);
     connect(readerManagementPage, &ReaderManagementPage::dataChanged,
-            this, [this] { refreshDashboard(); });
+            this, [this] {
+        // 读者状态变化（尤其是黑名单）要立刻同步到人员管理页与统计/首页读模型。
+        if (readerManagementPage) readerManagementPage->refresh();
+        if (workerManagementPage) workerManagementPage->refresh();
+        if (statisticsPage) statisticsPage->refresh();
+        refreshDashboard();
+    });
     connect(readerManagementPage, &ReaderManagementPage::loansChanged,
             this, &MainWindow::refreshLoans);
     connect(readerManagementPage, &ReaderManagementPage::errorOccurred,
@@ -984,23 +1009,24 @@ void MainWindow::showBookDrawer(int bookId)
         return;
     }
     auto *body = drawer->bodyLayout();
-    QLayoutItem *item;
-    while ((item = body->takeAt(0)) != nullptr) {
-        delete item->widget();
-        delete item;
-    }
     auto *footer = drawer->footerLayout();
-    while ((item = footer->takeAt(0)) != nullptr) {
-        delete item->widget();
-        delete item;
-    }
+    clearDrawerLayout(body);
+    clearDrawerLayout(footer);
     drawer->setTitle(QStringLiteral("图书详情"));
 
-    auto *cover = new QLabel(book->title);
+    // 与目录/详情/工作台一致：直接渲染数据库里的封面图片字节。
+    auto *cover = new QLabel;
     cover->setObjectName(QStringLiteral("uiBookCover"));
     cover->setFixedHeight(150);
     cover->setAlignment(Qt::AlignCenter);
-    cover->setStyleSheet(QStringLiteral("background:%1;").arg(Tokens::Series1.name()));
+    const QPixmap coverImage = Library::Presentation::BookCover::pixmap(
+        *book, QSize(Tokens::DrawerWidth - 40, 150),
+        book->title.isEmpty() ? QStringLiteral("馆藏图书") : book->title.left(12));
+    if (coverImage.height() > 0) {
+        cover->setPixmap(coverImage.scaled(QSize(Tokens::DrawerWidth - 40, 150),
+                                           Qt::KeepAspectRatio,
+                                           Qt::SmoothTransformation));
+    }
     body->addWidget(cover);
     body->addSpacing(16);
 

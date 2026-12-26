@@ -21,6 +21,8 @@ private slots:
     void dashboardUsesCurrentRole();
     void readerDashboardOmitsSearchAndQuickActions();
     void readerManagementFiltersRows();
+    void readerManagementBlacklistButtonReflectsStatus();
+    void workerManagementShowsBlacklistedReaders();
     void workerManagementRefreshesPersistedPersonnelChanges();
     void workerManagementLimitsAdministratorEditing();
     void noticeBarAutoHidesAndNewMessageResetsTimer();
@@ -109,6 +111,51 @@ void PageWidgetsTest::readerManagementFiltersRows()
     search->setText(QStringLiteral("zhangsan"));
     QCOMPARE(table->rowCount(), 1);
     QCOMPARE(table->item(0, 0)->text(), QStringLiteral("1"));
+}
+
+void PageWidgetsTest::readerManagementBlacklistButtonReflectsStatus()
+{
+    InMemoryStore store;
+    Reader normal; normal.id = 1; normal.name = QStringLiteral("张三"); normal.username = "zhangsan";
+    Reader blacklisted; blacklisted.id = 2; blacklisted.name = QStringLiteral("李四");
+    blacklisted.username = "lisi"; blacklisted.blacklisted = true;
+    store.readers.append(normal);
+    store.readers.append(blacklisted);
+    Library::Application::AuthApplicationService auth(store);
+    Library::Application::UserApplicationService service(store, store, auth);
+    ReaderManagementPage page(service);
+
+    auto *table = page.findChild<QTableWidget *>(QStringLiteral("readerTable"));
+    auto *button = page.findChild<QPushButton *>(QStringLiteral("readerBlacklistButton"));
+    QVERIFY(table);
+    QVERIFY(button);
+    QCOMPARE(table->item(1, 6)->text(), QStringLiteral("是")); // 黑名单列来自真实状态
+    table->selectRow(0);
+    QCOMPARE(button->text(), QStringLiteral("加入黑名单"));
+    table->selectRow(1);
+    QCOMPARE(button->text(), QStringLiteral("移出黑名单"));
+}
+
+void PageWidgetsTest::workerManagementShowsBlacklistedReaders()
+{
+    InMemoryStore store;
+    Reader reader; reader.id = 1; reader.name = QStringLiteral("张三");
+    reader.username = "zhangsan"; reader.blacklisted = true;
+    store.readers.append(reader);
+    Library::Application::AuthApplicationService auth(store);
+    Library::Application::UserApplicationService service(store, store, auth);
+    WorkerManagementPage page(service);
+
+    auto *summary = page.findChild<QLabel *>(QStringLiteral("workerBlacklistSummary"));
+    auto *names = page.findChild<QLabel *>(QStringLiteral("workerBlacklistNames"));
+    QVERIFY(summary);
+    QVERIFY(names);
+    QCOMPARE(summary->text(), QStringLiteral("共 1 人 · 与读者管理实时同步"));
+    QVERIFY(names->text().contains(QStringLiteral("张三")));
+
+    store.readers.first().blacklisted = false;
+    page.refresh();
+    QVERIFY(names->text().contains(QStringLiteral("当前没有黑名单读者")));
 }
 
 void PageWidgetsTest::workerManagementRefreshesPersistedPersonnelChanges()

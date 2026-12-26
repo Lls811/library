@@ -43,6 +43,7 @@ private:
     void fillTable(const QList<Library::Worker> &rows);
     void focusWorker(int workerId);
     void updateSummary();
+    void updateBlacklistPanel();
     void updateActionState();
     void showResult(const Library::OperationResult &result);
     bool showWorkerDialog(Library::Worker &worker, const QString &dialogTitle,
@@ -68,6 +69,8 @@ private:
     QLabel *detailStatus = nullptr;
     QLabel *detailLastLogin = nullptr;
     QLabel *detailNote = nullptr;
+    QLabel *blacklistSummary = nullptr;
+    QLabel *blacklistNames = nullptr;
 
     QPushButton *addButton = nullptr;
     QPushButton *editButton = nullptr;

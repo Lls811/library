@@ -66,6 +66,19 @@ QueryResult<Reader> UserApplicationService::allReaders(const QString &keyword) c
     });
 }
 
+QueryResult<Reader> UserApplicationService::blacklistedReaders() const
+{
+    const auto all = allReaders();
+    if (!all.ok) return QueryResult<Reader>::failure(all.message, all.code);
+    QList<Reader> result;
+    for (const auto &reader : all.items) {
+        if (reader.blacklisted) result.append(reader);
+    }
+    return QueryResult<Reader>::success(result,
+                                        PageRequest{1, PageRequest::MaximumPageSize},
+                                        result.size());
+}
+
 OperationResult UserApplicationService::saveReader(const Session &actor, const Reader &reader)
 {
     if (const auto permitted = requireReaderManager(actor); !permitted.ok) return permitted;

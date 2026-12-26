@@ -50,7 +50,8 @@ ReaderManagementPage::ReaderManagementPage(
     auto *add = MainWindowUi::createButton(QStringLiteral("新增"), QStringLiteral("primary"));
     auto *edit = MainWindowUi::createButton(QStringLiteral("编辑"));
     auto *enabled = MainWindowUi::createButton(QStringLiteral("启用/停用"));
-    auto *blacklist = MainWindowUi::createButton(QStringLiteral("黑名单"));
+    blacklistButton = MainWindowUi::createButton(QStringLiteral("加入黑名单"));
+    blacklistButton->setObjectName(QStringLiteral("readerBlacklistButton"));
     auto *changePassword = MainWindowUi::createButton(QStringLiteral("修改密码"), QStringLiteral("danger"));
     form->addWidget(nameEdit, 0, 0);
     form->addWidget(typeEdit, 0, 1);
@@ -63,11 +64,11 @@ ReaderManagementPage::ReaderManagementPage(
     actions->addWidget(add);
     edit->setEnabled(false);
     enabled->setEnabled(false);
-    blacklist->setEnabled(false);
+    blacklistButton->setEnabled(false);
     changePassword->setEnabled(false);
     actions->addWidget(edit);
     actions->addWidget(enabled);
-    actions->addWidget(blacklist);
+    actions->addWidget(blacklistButton);
     actions->addWidget(changePassword);
     actions->addStretch();
     layout->addLayout(actions);
@@ -92,17 +93,18 @@ ReaderManagementPage::ReaderManagementPage(
     connect(edit, &QPushButton::clicked, this, &ReaderManagementPage::editReader);
     connect(enabled, &QPushButton::clicked,
             this, &ReaderManagementPage::toggleReaderEnabled);
-    connect(blacklist, &QPushButton::clicked,
+    connect(blacklistButton, &QPushButton::clicked,
             this, &ReaderManagementPage::toggleReaderBlacklist);
     connect(changePassword, &QPushButton::clicked,
             this, &ReaderManagementPage::changeReaderPassword);
     connect(table, &QTableWidget::itemSelectionChanged, this,
-            [this, edit, enabled, blacklist, changePassword] {
+            [this, edit, enabled, changePassword] {
         const bool selected = table->currentRow() >= 0;
         edit->setEnabled(selected);
         enabled->setEnabled(selected);
-        blacklist->setEnabled(selected);
+        blacklistButton->setEnabled(selected);
         changePassword->setEnabled(selected);
+        syncBlacklistButton();
     });
     refresh();
 }
@@ -113,6 +115,18 @@ std::optional<Reader> ReaderManagementPage::selectedReader()
         return std::nullopt;
     }
     return userService.findReader(table->item(table->currentRow(), 0)->text().toInt());
+}
+
+void ReaderManagementPage::syncBlacklistButton()
+{
+    if (!blacklistButton) return;
+    const auto reader = selectedReader();
+    blacklistButton->setText(reader && reader->blacklisted
+                                 ? QStringLiteral("移出黑名单")
+                                 : QStringLiteral("加入黑名单"));
+    blacklistButton->setToolTip(reader && reader->blacklisted
+                                    ? QStringLiteral("恢复该读者的借阅与预约权限")
+                                    : QStringLiteral("加入黑名单后该读者将无法借阅、预约或续借"));
 }
 
 void ReaderManagementPage::setSession(const Library::Session &currentSession)
@@ -157,6 +171,8 @@ void ReaderManagementPage::refresh()
             reader.blacklisted ? QStringLiteral("是") : QStringLiteral("否"));
     }
     Library::Presentation::TableKit::sync(table);
+    // 远端同步或本页刷新后，按最新状态恢复按钮文案，避免操作方向与显示相反。
+    syncBlacklistButton();
 }
 
 void ReaderManagementPage::addReader()
@@ -244,9 +260,13 @@ void ReaderManagementPage::toggleReaderBlacklist()
     }
     const auto result = userService.setReaderBlacklisted(session, reader->id, !reader->blacklisted);
     if (!result.ok) {
+        Library::Presentation::TableKit::notice(statusLabel, QStringLiteral("err"), result.message);
         emit errorOccurred(result.message);
     } else {
+        Library::Presentation::TableKit::notice(statusLabel, QStringLiteral("ok"), result.message);
+        // 借阅页读者下拉框、人员管理黑名单面板与首页概览同步刷新。
         emit dataChanged();
+        emit loansChanged();
     }
     refresh();
 }

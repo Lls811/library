@@ -56,7 +56,7 @@ Start-Process -FilePath (Join-Path $base "bin\mysqld.exe") `
 
 | 数据域 | 表 | 主要职责 |
 |---|---|---|
-| 图书目录 | `books`、`kinds` | 图书元数据、总册数/可借册数、ISBN、出版社、详情、封面、位置、标签、下架状态；分类编码、名称、说明、启用状态 |
+| 图书目录 | `books`、`kinds` | 图书元数据、总册数/可借册数、ISBN、出版社、详情、封面、位置、标签、下架状态；分类编码、名称、说明、启用状态。封面图片本体存于 `books.cover_data`（`MEDIUMBLOB`），`cover_path` 仅保留来源文件名/兼容旧库路径 |
 | 账号与资料 | `users`、`users_profile`、`readers`、`workers` | 登录名、密码盐/哈希、启用/黑名单、最后登录；读者资料与馆员工号/角色信息；`workers.is_super_admin` 标记初始超级管理员 |
 | 角色权限 | `roles`、`permissions`、`user_roles`、`role_permissions` | 角色目录、权限目录及关联；当前角色为读者、馆员、管理员（含初始超级管理员） |
 | 借阅与预约 | `loans`、`reservations` | 借阅/应还/归还日期、归还状态、续借次数；预约状态和到书日期 |
@@ -94,7 +94,7 @@ erDiagram
 `ApplicationServices::initialize()` 在打开连接后调用 `MigrationManager::migrate()`（见 `src/infrastructure/mysql/MigrationManager.cpp`）。迁移可重复执行：
 
 - `CREATE TABLE IF NOT EXISTS` 创建核心业务表、账号/角色权限表、系统设置/公告/日志表和 `data_revisions`；
-- 为旧库补齐图书详情列、`archived`、`loans.renew_count` 等字段；
+- 为旧库补齐图书详情列、`archived`、`cover_data`、`loans.renew_count` 等字段；封面图片在图书管理页选择后压缩（≤800×1200、≤4 MB，优先 Qt 内置 PNG 编码）随图书记录写入本地数据库，目录/详情/工作台/详情抽屉统一读取该字节渲染；
 - 检查并补齐借阅/预约外键；旧库中存在指向不存在读者或图书的孤立记录时迁移会失败并返回数据库错误，需要先备份和修复数据；
 - 将旧库中尚未登记的非空图书分类导入 `kinds`，并初始化角色/权限目录与数据版本行；
 - 补齐 `workers.is_super_admin` 列；旧库统计员账号转为馆员并移除 `statistician` 角色及其权限映射；管理员权限收紧为人员/系统管理与统计查看，馆员保留图书/读者/借阅权限；
@@ -143,4 +143,4 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-`tests/database/connection_settings_test.cpp` 覆盖配置保存/读取/加密/覆盖/清除，不需要真实数据库；`tests/database/mysql_connection_test.cpp` 在环境变量和数据库不可用时会跳过，当前覆盖初始化、连接、`data_revisions` 读取、图书/读者仓储读取和管理员统计查询的冒烟路径。真实 MySQL 的完整事务冲突、回滚和迁移回归仍需在部署环境按发布检查表补充验证。
+`tests/database/connection_settings_test.cpp` 覆盖配置保存/读取/加密/覆盖/清除，不需要真实数据库；`tests/database/mysql_connection_test.cpp` 在 `initTestCase` 中把应用身份对齐桌面程序（QtTest 默认用 `qttest`，会读到另一个配置目录），因此能读取向导保存的同一份凭据，数据库不可用时才跳过。当前覆盖初始化、连接、`data_revisions` 读取、图书/读者仓储读取、管理员统计查询，以及事务内 `books.cover_data` 二进制 BLOB 写入 → 仓储/应用层读回后回滚（不留下数据）的往返验证。真实 MySQL 的完整事务冲突、回滚和迁移回归仍需在部署环境按发布检查表补充验证。

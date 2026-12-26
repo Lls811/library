@@ -1,6 +1,7 @@
 #ifndef LIBRARY_DOMAIN_BOOK_H
 #define LIBRARY_DOMAIN_BOOK_H
 
+#include <QByteArray>
 #include <QDate>
 #include <QString>
 #include <QStringList>
@@ -18,10 +19,11 @@ struct Book {
     QDate publishedAt;
     int pageCount = 0;
     QString description;
-    QString coverPath;
+    QString coverPath; // 来源文件名（兼容旧版本地路径，仅用于展示）
     QString location;
     QStringList tags;
     bool archived = false;
+    QByteArray coverData; // 封面图片字节，持久化在数据库 books.cover_data 中
 };
 
 namespace Library {

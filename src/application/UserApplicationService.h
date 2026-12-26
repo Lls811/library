@@ -45,6 +45,8 @@ public:
 
     QueryResult<Reader> allReaders(const QString &keyword = {}) const override;
     QueryResult<Reader> searchReaders(const QString &keyword, const PageRequest &page) const;
+    // 供人员管理界面同步展示读者黑名单（含跨客户端变更），只读、不改变授权边界。
+    QueryResult<Reader> blacklistedReaders() const;
     OperationResult saveReader(const Session &actor, const Reader &reader) override;
     OperationResult setReaderEnabled(const Session &actor, int readerId, bool enabled) override;
     OperationResult setReaderBlacklisted(const Session &actor, int readerId,

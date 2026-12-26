@@ -3,8 +3,10 @@
 
 #include <QFrame>
 #include <QLabel>
+#include <QPointer>
 
 class QHBoxLayout;
+class QPropertyAnimation;
 class QVBoxLayout;
 class QScrollArea;
 class QTimer;
@@ -50,6 +52,7 @@ private:
     QLabel *title = nullptr;
     QVBoxLayout *body = nullptr;
     QHBoxLayout *footer = nullptr;
+    QPointer<QPropertyAnimation> slide;
     bool opened = false;
 };
 

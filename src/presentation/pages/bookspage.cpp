@@ -1,4 +1,4 @@
-#include "presentation/style/styletokens.h"
+#include "presentation/widgets/bookcover.h"
 #include "presentation/pages/bookspage.h"
 
 #include <QComboBox>
@@ -19,18 +19,7 @@ namespace {
 
 QIcon bookIcon(const Book &book, const QSize &size)
 {
-    QPixmap cover;
-    if (!book.coverPath.isEmpty()) {
-        cover.load(book.coverPath);
-    }
-    if (cover.isNull()) {
-        cover = QPixmap(size);
-        cover.fill(Library::Presentation::Tokens::Soft);
-        QPainter painter(&cover);
-        painter.setPen(Library::Presentation::Tokens::Heading);
-        painter.drawText(cover.rect().adjusted(8, 8, -8, -8), Qt::AlignCenter,
-                         QStringLiteral("暂无封面"));
-    }
+    const QPixmap cover = Library::Presentation::BookCover::pixmap(book, size);
     return QIcon(cover.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 

@@ -22,6 +22,24 @@ OperationResult LoanApplicationService::requireReaderScope(const Session &actor,
     return requirePermission(authorization.canActForReader(actor, readerId), actor, message);
 }
 
+OperationResult LoanApplicationService::requireBorrowableReader(int readerId) const
+{
+    Reader reader;
+    bool found = false;
+    const auto loaded = readerRepository.findById(readerId, reader, found);
+    if (!loaded.ok) return loaded;
+    if (!found) return OperationResult::failure(QStringLiteral("读者不存在。"), ErrorCode::NotFound);
+    if (!reader.enabled) {
+        return OperationResult::failure(QStringLiteral("该读者账号已停用，不能办理借阅。"),
+                                        ErrorCode::Forbidden);
+    }
+    if (reader.blacklisted) {
+        return OperationResult::failure(QStringLiteral("该读者已被列入黑名单，不能办理借阅。"),
+                                        ErrorCode::Forbidden);
+    }
+    return OperationResult::success();
+}
+
 QueryResult<int> LoanApplicationService::effectiveReaderScope(const Session &actor, int readerId,
                                                                const QString &message) const
 {
@@ -163,6 +181,7 @@ OperationResult LoanApplicationService::borrowBook(const Session &actor, int rea
     if (const auto permitted = requireReaderScope(actor, readerId,
                                                   QStringLiteral("当前账号无权为该读者办理借阅。"));
         !permitted.ok) return permitted;
+    if (const auto eligible = requireBorrowableReader(readerId); !eligible.ok) return eligible;
     Loan created;
     const auto result = loanRepository.borrow(readerId, bookId, today(), rules().loanDays, created);
     if (!result.ok) return result;
@@ -196,6 +215,7 @@ OperationResult LoanApplicationService::renewBook(const Session &actor, int read
     if (const auto permitted = requireReaderScope(actor, readerId,
                                                   QStringLiteral("当前账号无权为该读者办理续借。"));
         !permitted.ok) return permitted;
+    if (const auto eligible = requireBorrowableReader(readerId); !eligible.ok) return eligible;
     Loan renewed;
     const auto rule = rules();
     return loanRepository.renew(readerId, bookId, today(), rule.loanDays, rule.maxRenewals, renewed);
@@ -206,6 +226,7 @@ OperationResult LoanApplicationService::reserveBook(const Session &actor, int re
     if (const auto permitted = requireReaderScope(actor, readerId,
                                                   QStringLiteral("当前账号无权为该读者办理预约。"));
         !permitted.ok) return permitted;
+    if (const auto eligible = requireBorrowableReader(readerId); !eligible.ok) return eligible;
     Reservation created;
     const auto result = reservationRepository.reserve(readerId, bookId, today(), created);
     if (!result.ok) return result;

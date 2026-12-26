@@ -53,8 +53,10 @@ OperationResult MySqlLoanRepository::borrow(
     }
 
     QSqlQuery reader(*db());
+    // 用内连接锁定账号行，避免 users 行缺失时把黑名单状态误判为 NULL（可借阅）；
+    // 同时避免 MySQL 8 对 LEFT JOIN ... FOR UPDATE 的 nullable 侧加锁限制。
     reader.prepare("SELECT u.enabled,u.blacklisted FROM readers r "
-                   "LEFT JOIN users u ON u.id=r.id WHERE r.id=? FOR UPDATE");
+                   "JOIN users u ON u.id=r.id WHERE r.id=? FOR UPDATE");
     reader.addBindValue(readerId);
     if (!reader.exec()) {
         setError(reader.lastError().text());
@@ -452,8 +454,10 @@ OperationResult MySqlReservationRepository::reserve(
     }
 
     QSqlQuery reader(*db());
+    // 用内连接锁定账号行，避免 users 行缺失时把黑名单状态误判为 NULL（可借阅）；
+    // 同时避免 MySQL 8 对 LEFT JOIN ... FOR UPDATE 的 nullable 侧加锁限制。
     reader.prepare("SELECT u.enabled,u.blacklisted FROM readers r "
-                   "LEFT JOIN users u ON u.id=r.id WHERE r.id=? FOR UPDATE");
+                   "JOIN users u ON u.id=r.id WHERE r.id=? FOR UPDATE");
     reader.addBindValue(readerId);
     if (!reader.exec()) {
         setError(reader.lastError().text());

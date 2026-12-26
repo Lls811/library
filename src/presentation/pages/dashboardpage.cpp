@@ -3,6 +3,7 @@
 #include "presentation/style/styletokens.h"
 #include "presentation/widgets/chartwidget.h"
 #include "presentation/widgets/commonwidgets.h"
+#include "presentation/widgets/bookcover.h"
 #include "presentation/widgets/statcard.h"
 #include "presentation/widgets/statusbadge.h"
 
@@ -64,18 +65,9 @@ QWidget *makeSectionRow(const QString &title, const QString &more)
 
 QIcon recommendationCover(const Book &book, const QSize &size)
 {
-    QPixmap cover;
-    if (!book.coverPath.isEmpty()) cover.load(book.coverPath);
-    if (cover.isNull()) {
-        cover = QPixmap(size);
-        cover.fill(Tokens::Soft);
-        QPainter painter(&cover);
-        painter.setPen(Tokens::Primary);
-        painter.setFont(Tokens::font(9, true));
-        painter.drawText(cover.rect().adjusted(8, 8, -8, -8),
-                         Qt::AlignCenter | Qt::TextWordWrap,
-                         book.title.isEmpty() ? QStringLiteral("馆藏图书") : book.title.left(8));
-    }
+    const QString placeholder = book.title.isEmpty()
+        ? QStringLiteral("馆藏图书") : book.title.left(8);
+    const QPixmap cover = Library::Presentation::BookCover::pixmap(book, size, placeholder);
     return QIcon(cover.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 

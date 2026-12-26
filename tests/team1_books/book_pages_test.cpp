@@ -2,8 +2,14 @@
 
 #include "presentation/pages/bookdetailpage.h"
 #include "presentation/pages/bookspage.h"
+#include "presentation/widgets/bookcover.h"
 
 #include <QComboBox>
+#include <QFile>
+#include <QImage>
+#include <QImageReader>
+#include <QImageWriter>
+#include <QTemporaryDir>
 #include <QLabel>
 #include <QListWidget>
 #include <QLineEdit>
@@ -166,6 +172,140 @@ private slots:
         QVERIFY(reserve->isHidden());
         page.setBorrowAllowed(true);
         QVERIFY(borrow->isEnabled());
+    }
+
+    void coverBytesFromDatabaseRenderInBookDetails()
+    {
+        QImage image(40, 60, QImage::Format_RGB32);
+        image.fill(Qt::red);
+
+        // 模拟图片文件入库：写入字节后再从图书记录的 coverData 渲染。
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("cover.png"));
+        QVERIFY(image.save(path));
+        QString error;
+        const auto stored = Library::Presentation::BookCover::fromFile(path, &error);
+        QVERIFY2(!stored.isEmpty(), qPrintable(error));
+
+        Book book{1, QStringLiteral("带封面的书"), QStringLiteral("作者"),
+                  QStringLiteral("文学"), 1, 1};
+        book.coverData = stored;
+        book.coverPath = QStringLiteral("cover.png"); // 仅文件名，不依赖本地绝对路径
+        const QPixmap cover = Library::Presentation::BookCover::pixmap(book, QSize(60, 90), {});
+        QVERIFY(!cover.isNull());
+        const QColor pixel = cover.toImage().pixelColor(20, 30);
+        QVERIFY(pixel.red() > 240);  // 编码后仍保持红色封面
+        QVERIFY(pixel.green() < 40);
+        QVERIFY(pixel.blue() < 40);
+
+        Library::Presentation::BookDetailPage page({book});
+        QVERIFY(page.showBook(1));
+        auto *label = page.findChild<QLabel *>(QStringLiteral("bookCoverLarge"));
+        QVERIFY(label);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QVERIFY(!label->pixmap().isNull());
+#else
+        QVERIFY(label->pixmap() && !label->pixmap()->isNull());
+#endif
+    }
+
+    void coverFilterOnlyAdvertisesDecodableFormats()
+    {
+        const auto readable = QImageReader::supportedImageFormats();
+        const auto formats = Library::Presentation::BookCover::supportedFormats();
+        QVERIFY(formats.contains(QStringLiteral("png")));
+        for (const auto &format : formats) {
+            // 过滤器里出现的每个扩展名，本机都必须有对应解码器。
+            QVERIFY2(readable.contains(format.toLatin1()), qPrintable(format));
+            QVERIFY(Library::Presentation::BookCover::fileFilter()
+                        .contains(QStringLiteral("*.") + format));
+        }
+        if (!readable.contains(QByteArrayLiteral("webp"))) {
+            // 缺少 qwebp 插件时不能把 WEBP 列为「支持的格式」。
+            QVERIFY(!formats.contains(QStringLiteral("webp")));
+            QVERIFY(!Library::Presentation::BookCover::fileFilter()
+                         .contains(QStringLiteral("*.webp")));
+        }
+        QVERIFY(Library::Presentation::BookCover::formatsText().contains(QStringLiteral("PNG")));
+    }
+
+    void unsupportedCoverFormatReportsRealFormatList()
+    {
+        if (QImageReader::supportedImageFormats().contains(QByteArrayLiteral("webp"))) {
+            QSKIP("该环境带 WEBP 解码插件，无法复现不受支持格式。");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("cover.webp"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("RIFF\0\0\0\0WEBPVP8 ", 16);
+        file.close();
+
+        QString error;
+        const auto bytes = Library::Presentation::BookCover::fromFile(path, &error);
+        QVERIFY(bytes.isEmpty());
+        QVERIFY2(error.contains(QStringLiteral("WEBP")), qPrintable(error));
+        QVERIFY2(error.contains(Library::Presentation::BookCover::formatsText()),
+                 qPrintable(error));
+    }
+
+    void coverUploadsFromEveryAdvertisedFormatRender()
+    {
+        const auto writers = QImageWriter::supportedImageFormats();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        int checked = 0;
+        for (const char *format : {"PNG", "JPEG", "BMP"}) {
+            if (!writers.contains(QByteArray(format)) && !writers.contains(QByteArray(format).toLower())) {
+                continue;
+            }
+            QImage source(40, 60, QImage::Format_RGB32);
+            source.fill(Qt::red);
+            const QString path = dir.filePath(QStringLiteral("cover_%1.%2")
+                                                  .arg(checked).arg(QString(format).toLower()));
+            QVERIFY2(source.save(path, format), format);
+
+            QString error;
+            const auto stored = Library::Presentation::BookCover::fromFile(path, &error);
+            QVERIFY2(!stored.isEmpty(), qPrintable(error));
+            // 入库字节必须能被当前 Qt 解码，保证「上传成功即可显示」。
+            QVERIFY(!QImage::fromData(stored).isNull());
+
+            Book book{checked + 10, QStringLiteral("封面格式测试"), QStringLiteral("作者"),
+                      QStringLiteral("文学"), 1, 1};
+            book.coverData = stored;
+            book.coverPath = QFileInfo(path).fileName();
+            const QPixmap cover = Library::Presentation::BookCover::pixmap(book, QSize(60, 90), {});
+            QVERIFY(!cover.isNull());
+            const QColor pixel = cover.toImage().pixelColor(20, 30);
+            QVERIFY(pixel.red() > 200);
+            QVERIFY(pixel.green() < 60);
+            QVERIFY(pixel.blue() < 60);
+            ++checked;
+        }
+        QVERIFY(checked >= 1);
+    }
+
+    void transparentPngCoverKeepsWhiteBackground()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage source(40, 60, QImage::Format_ARGB32);
+        source.fill(Qt::transparent);
+        const QString path = dir.filePath(QStringLiteral("alpha.png"));
+        QVERIFY(source.save(path, "PNG"));
+
+        QString error;
+        const auto stored = Library::Presentation::BookCover::fromFile(path, &error);
+        QVERIFY2(!stored.isEmpty(), qPrintable(error));
+        const QImage decoded = QImage::fromData(stored).convertToFormat(QImage::Format_RGB32);
+        QVERIFY(!decoded.isNull());
+        const QColor pixel = decoded.pixelColor(20, 30);
+        QVERIFY(pixel.red() > 240);
+        QVERIFY(pixel.green() > 240);
+        QVERIFY(pixel.blue() > 240);
     }
 };
 

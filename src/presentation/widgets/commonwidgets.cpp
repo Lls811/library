@@ -66,6 +66,8 @@ DetailDrawer::DetailDrawer(QWidget *parent)
 {
     setObjectName(QStringLiteral("detailDrawer"));
     setAttribute(Qt::WA_StyledBackground, true);
+    // 抽屉背景是不透明白色：明确声明后滑入动画移动时不会留下旧文字像素。
+    setAttribute(Qt::WA_OpaquePaintEvent, true);
     setFixedWidth(Tokens::DrawerWidth);
     hide();
 
@@ -117,18 +119,36 @@ QHBoxLayout *DetailDrawer::footerLayout() const { return footer; }
 void DetailDrawer::openDrawer()
 {
     opened = true;
+    // 连续打开不同图书时先终止上一次滑入，避免两个动画叠加造成位置/画面残影。
+    if (slide) {
+        slide->stop(); // DeleteWhenStopped 会立即销毁动画并自动清空 QPointer
+        slide.clear();
+    }
+    const QPoint target(parentWidget() ? parentWidget()->width() - width() : x(), y());
+    move(target);
     show();
     raise();
     auto *animation = new QPropertyAnimation(this, "pos", this);
+    slide = animation;
     animation->setDuration(180);
-    animation->setStartValue(QPoint(parentWidget() ? parentWidget()->width() : x() + width(), y()));
-    animation->setEndValue(pos());
+    animation->setStartValue(QPoint(parentWidget() ? parentWidget()->width() : target.x() + width(),
+                                    target.y()));
+    animation->setEndValue(target);
+    // 动画结束再刷新一次抽屉与遮罩，清掉半透明遮罩上可能残存的旧帧。
+    connect(animation, &QPropertyAnimation::finished, this, [this] {
+        update();
+        if (parentWidget()) parentWidget()->update();
+    });
     animation->start(QPropertyAnimation::DeleteWhenStopped);
 }
 
 void DetailDrawer::closeDrawer()
 {
     opened = false;
+    if (slide) {
+        slide->stop();
+        slide.clear();
+    }
     hide();
     emit closed();
 }

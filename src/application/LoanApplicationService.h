@@ -95,6 +95,8 @@ public:
 private:
     OperationResult requireReaderScope(const Session &actor, int readerId,
                                        const QString &message) const;
+    // 黑名单/停用规则属于应用层：所有仓储实现与所有入口都必须在业务写入前拦截。
+    OperationResult requireBorrowableReader(int readerId) const;
     QueryResult<int> effectiveReaderScope(const Session &actor, int readerId,
                                           const QString &message) const;
     QueryResult<Loan> allLoans(int readerId = 0) const;

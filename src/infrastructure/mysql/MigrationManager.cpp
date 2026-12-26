@@ -28,7 +28,8 @@ bool MigrationManager::migrate(QSqlDatabase &database, QString &errorMessage) co
         "category VARCHAR(100), total INT NOT NULL, available INT NOT NULL, "
         "publisher VARCHAR(200), isbn VARCHAR(40), published_at DATE NULL, "
         "page_count INT NOT NULL DEFAULT 0, description TEXT, cover_path VARCHAR(1000), "
-        "location VARCHAR(200), tags TEXT, archived TINYINT NOT NULL DEFAULT 0)",
+        "location VARCHAR(200), tags TEXT, archived TINYINT NOT NULL DEFAULT 0, "
+        "cover_data MEDIUMBLOB NULL)",
         "CREATE TABLE IF NOT EXISTS kinds ("
         "id INT PRIMARY KEY, code VARCHAR(40) NOT NULL UNIQUE, "
         "name VARCHAR(100) NOT NULL UNIQUE, description VARCHAR(500) NOT NULL DEFAULT '', "
@@ -151,7 +152,9 @@ bool MigrationManager::migrate(QSqlDatabase &database, QString &errorMessage) co
         {"cover_path", "VARCHAR(1000) NULL"},
         {"location", "VARCHAR(200) NULL"},
         {"tags", "TEXT NULL"},
-        {"archived", "TINYINT NOT NULL DEFAULT 0"}
+        {"archived", "TINYINT NOT NULL DEFAULT 0"},
+        // 旧库升级时补齐封面二进制列：图片本体随图书记录保存在本地数据库中。
+        {"cover_data", "MEDIUMBLOB NULL"}
     };
     for (const auto &column : bookColumns) {
         QSqlQuery check(database);

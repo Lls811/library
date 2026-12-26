@@ -89,6 +89,7 @@ private slots:
     void dashboardSnapshotIsComputedInApplicationLayer();
     void notificationsApplyVisibilityAndDueDateRules();
     void dueReminderPublishingIsRestrictedToLibrarian();
+    void blacklistEnforcedByApplicationLayerAndSynchronized();
 };
 
 void ApplicationQualityTest::writesRequireAuthenticatedAuthorizedActor()
@@ -412,6 +413,41 @@ void ApplicationQualityTest::dueReminderPublishingIsRestrictedToLibrarian()
     QVERIFY(store.notices.first().content.contains(QStringLiteral("临期书")));
     QVERIFY(notifications.load(librarian, snapshot).ok);
     QCOMPARE(snapshot.publishedNotices.size(), 1); // 读者通知中心能看到新提醒
+}
+
+void ApplicationQualityTest::blacklistEnforcedByApplicationLayerAndSynchronized()
+{
+    InMemoryStore store;
+    AuthApplicationService auth(store);
+    UserApplicationService users(store, store, auth);
+    LoanApplicationService loans(store, store, store, store, auth);
+
+    Reader reader;
+    reader.id = 1;
+    reader.name = QStringLiteral("张三");
+    reader.username = QStringLiteral("zhangsan");
+    store.readers.append(reader);
+    store.books.append(makeBook(10, QStringLiteral("三体"), QStringLiteral("科幻"), 1, 1));
+    const Session librarian = makeSession(WorkerRole::Librarian, 10001);
+    const Session readerSession = makeSession(WorkerRole::Reader, 1);
+
+    QVERIFY(loans.borrowBook(readerSession, 1, 10).ok);
+    QVERIFY(loans.returnBook(readerSession, 1, 10).ok);
+    QVERIFY(users.blacklistedReaders().items.isEmpty());
+
+    QVERIFY(users.setReaderBlacklisted(librarian, 1, true).ok);
+    QCOMPARE(users.blacklistedReaders().items.size(), 1);
+    QCOMPARE(users.blacklistedReaders().items.first().id, 1);
+    QCOMPARE(loans.borrowBook(readerSession, 1, 10).code, ErrorCode::Forbidden);
+    QCOMPARE(loans.borrowBook(librarian, 1, 10).code, ErrorCode::Forbidden);
+    QCOMPARE(loans.reserveBook(librarian, 1, 10).code, ErrorCode::Forbidden);
+    QCOMPARE(loans.renewBook(librarian, 1, 10).code, ErrorCode::Forbidden);
+    QCOMPARE(store.loans.size(), 1); // 只有之前已归还的记录，黑名单期间没有新借阅
+    QCOMPARE(store.books.first().available, 1);
+
+    QVERIFY(users.setReaderBlacklisted(librarian, 1, false).ok);
+    QVERIFY(users.blacklistedReaders().items.isEmpty());
+    QVERIFY(loans.borrowBook(librarian, 1, 10).ok);
 }
 
 QTEST_GUILESS_MAIN(ApplicationQualityTest)

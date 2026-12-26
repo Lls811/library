@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS books (
     cover_path VARCHAR(1000),
     location VARCHAR(200),
     tags TEXT,
-    archived TINYINT NOT NULL DEFAULT 0
+    archived TINYINT NOT NULL DEFAULT 0,
+    cover_data MEDIUMBLOB NULL            -- 封面图片字节，随图书保存在数据库本地
 );
 
 CREATE TABLE IF NOT EXISTS kinds (

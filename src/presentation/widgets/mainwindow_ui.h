@@ -1,6 +1,12 @@
 #ifndef MAINWINDOW_UI_H
 #define MAINWINDOW_UI_H
 
+// 遗留 UI 工厂：内部已改为调用统一表格规范与设计令牌，
+// 保留原有调用签名，避免改动冻结文件 loginpage.cpp。
+
+#include "presentation/widgets/tablekit.h"
+
+#include <QCursor>
 #include <QHeaderView>
 #include <QPushButton>
 #include <QStringList>
@@ -9,10 +15,14 @@
 
 namespace MainWindowUi {
 
-inline QPushButton *createButton(const QString &text)
+inline QPushButton *createButton(const QString &text, const QString &kind = {})
 {
     auto *button = new QPushButton(text);
-    button->setMinimumHeight(32);
+    button->setMinimumHeight(34);
+    button->setCursor(Qt::PointingHandCursor);
+    if (!kind.isEmpty()) {
+        button->setProperty("kind", kind);
+    }
     return button;
 }
 
@@ -21,12 +31,8 @@ inline QTableWidget *createTable(const QStringList &headers)
     auto *table = new QTableWidget;
     table->setColumnCount(headers.size());
     table->setHorizontalHeaderLabels(headers);
-    table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table->setSelectionMode(QAbstractItemView::SingleSelection);
-    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setAlternatingRowColors(true);
     table->horizontalHeader()->setStretchLastSection(true);
-    table->verticalHeader()->setVisible(false);
+    Library::Presentation::TableKit::apply(table);
     return table;
 }
 

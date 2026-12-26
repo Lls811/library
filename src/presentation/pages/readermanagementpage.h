@@ -12,6 +12,7 @@ namespace Library::Application {
 class UserApplicationService;
 }
 
+class QLabel;
 class QLineEdit;
 class QTableWidget;
 
@@ -47,6 +48,7 @@ private:
     QLineEdit *usernameEdit = nullptr;
     QLineEdit *passwordEdit = nullptr;
     QTableWidget *table = nullptr;
+    QLabel *statusLabel = nullptr;
 };
 
 #endif

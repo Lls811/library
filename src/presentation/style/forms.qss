@@ -1,0 +1,73 @@
+/* =========================================================================
+ * forms.qss — 输入控件、按钮、筛选器统一规范
+ * ========================================================================= */
+QLineEdit, QComboBox, QDateEdit, QTimeEdit, QSpinBox, QDoubleSpinBox,
+QTextEdit, QPlainTextEdit {
+    min-height: 34px;
+    padding: 2px 10px;
+    border: 1px solid #E3EBED;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: #263B42;
+    font-size: 13px;
+    selection-background-color: #B7DDE5;
+}
+QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QTimeEdit:focus,
+QSpinBox:focus, QDoubleSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus {
+    border: 1px solid #198CA5;
+}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {
+    color: #9AAEB2; background: #F2FAFB;
+}
+QTextEdit, QPlainTextEdit { padding: 8px 10px; }
+QComboBox::drop-down { border: 0; width: 22px; }
+QComboBox::down-arrow {
+    image: none;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid #64777D;
+    margin-right: 6px;
+}
+QComboBox QAbstractItemView {
+    background: #FFFFFF; border: 1px solid #E3EBED;
+    border-radius: 8px; padding: 4px; outline: 0;
+    selection-background-color: #EAF6F8; selection-color: #176F82;
+}
+QSpinBox::up-button, QSpinBox::down-button, QDateEdit::up-button,
+QDateEdit::down-button { border: 0; background: transparent; width: 16px; }
+
+/* ---------- 按钮：34px / 小号 28px / 圆角 8px ---------- */
+QPushButton {
+    min-height: 34px;
+    padding: 0 14px;
+    border: 1px solid #E3EBED;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: #5B6F75;
+    font-size: 13px;
+}
+QPushButton:hover { border-color: #B7DDE5; color: #198CA5; background: #F2FAFB; }
+QPushButton:pressed { background: #EAF6F8; }
+QPushButton:disabled { color: #9AAEB2; background: #F2FAFB; border-color: #E3EBED; }
+QPushButton:flat { border-color: transparent; background: transparent; }
+
+QPushButton#primaryButton, QPushButton[kind="primary"], QPushButton[ui="primary"] {
+    background: #198CA5;
+    border: 1px solid #198CA5;
+    color: #FFFFFF;
+    font-weight: 600;
+}
+QPushButton#primaryButton:hover, QPushButton[kind="primary"]:hover, QPushButton[ui="primary"]:hover {
+    background: #14788D; border-color: #14788D; color: #FFFFFF;
+}
+QPushButton[kind="danger"], QPushButton[ui="danger"] {
+    color: #D9534F; border-color: #F0C9C8; background: #FFFFFF;
+}
+QPushButton[kind="danger"]:hover, QPushButton[ui="danger"]:hover {
+    background: #FDF1F0; border-color: #D9534F; color: #D9534F;
+}
+QPushButton[kind="ghost"], QPushButton[ui="ghost"] {
+    border-color: transparent; background: transparent; color: #64777D;
+}
+QPushButton[kind="ghost"]:hover, QPushButton[ui="ghost"]:hover { background: #F2FAFB; }
+QPushButton[kind="secondary"], QPushButton[ui="secondary"] { color: #5B6F75; }

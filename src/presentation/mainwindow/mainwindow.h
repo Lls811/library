@@ -19,14 +19,22 @@
 #include "presentation/pages/settingspage.h"
 #include "presentation/pages/statisticspage.h"
 #include "presentation/pages/workermanagementpage.h"
+#include "presentation/widgets/commonwidgets.h"
 
+#include <QPoint>
+#include <QRect>
 #include <QString>
 
 class QToolButton;
+class QSizeGrip;
 class QListWidget;
 class QStackedWidget;
 class QLabel;
 class QWidget;
+class QFrame;
+class QHBoxLayout;
+class QVBoxLayout;
+class QLineEdit;
 
 // 主窗口：只负责页面编排、导航和事件转发，业务服务由组合根注入。
 class MainWindow : public QMainWindow
@@ -52,6 +60,8 @@ private slots:
     void refreshLoans();
     void refreshDashboard();
     void refreshNotifications();
+    void globalSearchRequested();
+    void focusGlobalSearch();
 
 private:
     void loadData(const Library::OperationResult &startupResult,
@@ -60,13 +70,34 @@ private:
     void refreshLoadedData();
     void buildLoginPage();
     void buildMainPage();
+    void buildTitleBar(QVBoxLayout *root);
+    void buildNavigation(QHBoxLayout *appLayout);
+    void buildToolbar(QVBoxLayout *rightLayout);
+    void updateBreadcrumb(int row);
+    void updateNavigationIcons();
+    void updateSessionIdentity();
+    // 无边框登录壳：边缘拖拽缩放（QSizeGrip 处理右下角）。
+    bool handleLoginResize(QObject *watched, QEvent *event);
+    int loginEdgesAt(const QPoint &global) const;
+    void closeDrawer();
+    void showBookDrawer(int bookId);
+    void showToast(const QString &text);
     DashboardPage *createDashboardPage();
     void showPage(int index);
     void showBorrowPage();
+    void borrowFromDetail(int bookId);
+    void reserveFromDetail(int bookId);
+    void sendDueReminder();
     void error(const QString &message);
     void audit(const QString &action, const QString &detail = {});
 
+    void resizeEvent(QResizeEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
     QStackedWidget *pages = nullptr;
+    QWidget *loginShell = nullptr;
+    QFrame *loginTitleBar = nullptr;
+    QSizeGrip *loginGrip = nullptr;
     LoginPage *loginPage = nullptr;
     QListWidget *navigation = nullptr;
     QStackedWidget *mainContent = nullptr;
@@ -90,6 +121,29 @@ private:
     QString lastDataError;
     ApplicationContext appContext;
     Library::Application::ServiceRegistry services;
+
+    // ---- 视觉稿框架控件 ----
+    QWidget *mainShell = nullptr;
+    QFrame *titleBar = nullptr;
+    QFrame *navPanel = nullptr;
+    QLabel *navGroup = nullptr;
+    QFrame *navFoot = nullptr;
+    QLabel *navUserName = nullptr;
+    QLabel *navUserRole = nullptr;
+    QLabel *navAvatar = nullptr;
+    QLabel *profileAvatar = nullptr;
+    QLabel *crumbPrefix = nullptr;
+    QLabel *crumbLabel = nullptr;
+    QFrame *globalSearchFrame = nullptr;
+    QLineEdit *globalSearchEdit = nullptr;
+    QFrame *drawerMask = nullptr;
+    Library::Presentation::DetailDrawer *drawer = nullptr;
+    Library::Presentation::Toast *toast = nullptr;
+    QPoint dragOrigin;
+    bool loginResizing = false;
+    int loginResizeEdges = 0;
+    QPoint loginResizeOrigin;
+    QRect loginResizeGeometry;
 };
 
 #endif

@@ -1,0 +1,12 @@
+/* =========================================================================
+ * charts.qss — 自绘图表容器（QWidget::paintEvent，配色取自统一令牌）
+ * ========================================================================= */
+QWidget#chartLine, QWidget#chartDonut, QWidget#chartHBar, QWidget#chartVBar,
+QFrame#uiChartBox {
+    background: transparent;
+    border: 0;
+}
+
+QFrame#uiChartBox, QFrame#uiCard QWidget#chartLine,
+QFrame#uiCard QWidget#chartDonut, QFrame#uiCard QWidget#chartHBar,
+QFrame#uiCard QWidget#chartVBar { background: transparent; border: 0; }

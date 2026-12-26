@@ -1,0 +1,59 @@
+/* =========================================================================
+ * toolbar.qss — 64px 顶部工具栏：面包屑 / 全局搜索 / 通知 / 个人中心
+ * ========================================================================= */
+QFrame#toolbar { background: #FFFFFF; border-bottom: 1px solid #E3EBED; }
+QLabel#crumb { font-size: 13px; color: #64777D; }
+QLabel#crumbCurrent { font-size: 13px; font-weight: 600; color: #176F82; }
+
+QFrame#globalsearch {
+    background: #F5F8F9;
+    border: 1px solid #E3EBED;
+    border-radius: 9px;
+    min-height: 36px; max-height: 36px;
+}
+QFrame#globalsearch QLineEdit {
+    border: 0; background: transparent; font-size: 13px; color: #263B42;
+    padding: 0; min-height: 32px;
+}
+QFrame#globalsearch QLineEdit:focus { border: 0; }
+QLabel#globalSearchHint {
+    font-size: 11px; color: #9AAEB2;
+    border: 1px solid #E3EBED; border-radius: 4px;
+    background: #FFFFFF; padding: 1px 5px;
+}
+QLabel#globalSearchIcon { color: #64777D; }
+
+QToolButton#notificationsButton {
+    min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px;
+    border: 1px solid #E3EBED; border-radius: 18px;
+    background: #FFFFFF; color: #5B6F75; padding: 0;
+}
+QToolButton#notificationsButton:hover { color: #198CA5; background: #F2FAFB; }
+QLabel#notificationBadge {
+    background: #D9534F; color: #FFFFFF;
+    border: 2px solid #FFFFFF; border-radius: 9px;
+    font-size: 10px; font-weight: 700;
+    min-width: 17px; min-height: 17px; max-height: 17px; padding: 0 3px;
+}
+
+QFrame#profileBox {
+    background: #FFFFFF;
+    border: 1px solid #E3EBED;
+    border-radius: 9px;
+    min-height: 36px; max-height: 36px;
+}
+QFrame#profileBox:hover { background: #F2FAFB; }
+QFrame#profileBox QLabel { background: transparent; }
+QToolButton#profileButton {
+    min-width: 20px; max-width: 20px; min-height: 24px; max-height: 24px;
+    padding: 0; border: 0; background: transparent;
+    color: #64777D; font-size: 16px;
+}
+QToolButton#profileButton:hover { color: #198CA5; background: transparent; }
+
+/* 内容区 / 状态栏 */
+QFrame#contentFrame { background: #F5F8F9; border: 0; }
+QStatusBar {
+    background: #FFFFFF; border-top: 1px solid #E3EBED;
+    color: #64777D; font-size: 11px;
+}

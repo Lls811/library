@@ -1,4 +1,6 @@
 #include "presentation/pages/auditpage.h"
+#include "presentation/widgets/confirmdialog.h"
+#include "presentation/widgets/tablekit.h"
 
 #include "presentation/style/presentationstyle.h"
 
@@ -31,8 +33,8 @@ AuditPage::AuditPage(Application::AuditApplicationService *service, QWidget *par
     Style::applyPageStyle(this);
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(20, 20, 20, 20);
-    root->setSpacing(16);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(14);
 
     root->addWidget(Style::makeHeader(
         QStringLiteral("操作日志"),
@@ -62,7 +64,9 @@ AuditPage::AuditPage(Application::AuditApplicationService *service, QWidget *par
     table->setAlternatingRowColors(true);
     table->verticalHeader()->setVisible(false);
     table->horizontalHeader()->setStretchLastSection(true);
+    TableKit::apply(table);
     root->addWidget(table, 1);
+    TableKit::attachPager(root, table, 20);
 
     emptyHint = new QLabel;
     emptyHint->setObjectName(QStringLiteral("emptyHint"));
@@ -71,7 +75,8 @@ AuditPage::AuditPage(Application::AuditApplicationService *service, QWidget *par
     root->addWidget(emptyHint);
 
     statusLabel = new QLabel;
-    statusLabel->setObjectName(QStringLiteral("pageSubtitle"));
+    statusLabel->setObjectName(QStringLiteral("uiNoticeBar"));
+    statusLabel->hide();
     root->addWidget(statusLabel);
 
     connect(refreshButton, &QPushButton::clicked, this, &AuditPage::refresh);
@@ -96,9 +101,12 @@ void AuditPage::refresh()
     }
     const auto loaded = service->entries();
     if (!loaded.ok) {
-        statusLabel->setText(loaded.message);
+        TableKit::notice(statusLabel, QStringLiteral("err"),
+                         loaded.message + QStringLiteral("  ·  点「刷新」重试"));
+        TableKit::sync(table);
         return;
     }
+    TableKit::notice(statusLabel, QStringLiteral("info"), QString());
 
     const auto keyword = filterEdit->text().trimmed();
     clearFilterButton->setVisible(!keyword.isEmpty());
@@ -133,7 +141,7 @@ void AuditPage::refresh()
                                      .arg(keyword));
     }
 
-    statusLabel->setText(QStringLiteral("共 %1 条记录（最多保留 500 条）").arg(rows.size()));
+    TableKit::sync(table);
 }
 
 void AuditPage::clearAll()
@@ -141,13 +149,15 @@ void AuditPage::clearAll()
     if (!service) {
         return;
     }
-    if (QMessageBox::question(this, QStringLiteral("清空日志"),
-                              QStringLiteral("确定清空全部操作日志吗？此操作不可恢复。"))
-        != QMessageBox::Yes) {
+    if (!Library::Presentation::ConfirmDialog::ask(
+            this, QStringLiteral("清空日志"),
+            QStringLiteral("确定清空全部操作日志吗？此操作不可恢复。"),
+            QStringLiteral("确认清空"), true)) {
         return;
     }
     const auto result = service->clear(session);
-    statusLabel->setText(result.message);
+    TableKit::notice(statusLabel, result.ok ? QStringLiteral("ok")
+                                            : QStringLiteral("err"), result.message);
     if (result.ok) {
         refresh();
     }

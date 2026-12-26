@@ -1,10 +1,12 @@
 #include "presentation/pages/dashboardpage.h"
 #include "presentation/pages/readermanagementpage.h"
 #include "presentation/pages/workermanagementpage.h"
+#include "presentation/widgets/tablekit.h"
 #include "application/AuthApplicationService.h"
 #include "application/UserApplicationService.h"
 #include "tests/support/inmemorystore.h"
 
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -17,9 +19,11 @@ class PageWidgetsTest : public QObject
 
 private slots:
     void dashboardUsesCurrentRole();
+    void readerDashboardOmitsSearchAndQuickActions();
     void readerManagementFiltersRows();
     void workerManagementRefreshesPersistedPersonnelChanges();
     void workerManagementLimitsAdministratorEditing();
+    void noticeBarAutoHidesAndNewMessageResetsTimer();
 };
 
 void PageWidgetsTest::dashboardUsesCurrentRole()
@@ -51,6 +55,41 @@ void PageWidgetsTest::dashboardUsesCurrentRole()
     QCOMPARE(readerPage.findChildren<QLabel *>(
                  QStringLiteral("dashboardMetricValue0")).size(),
              0);
+}
+
+void PageWidgetsTest::readerDashboardOmitsSearchAndQuickActions()
+{
+    Library::DashboardSnapshot snapshot;
+    snapshot.totalCopies = 12;
+    snapshot.availableCopies = 9;
+    snapshot.popularCategories.append({QStringLiteral("文学"), 4});
+    Book book;
+    book.id = 1;
+    book.title = QStringLiteral("人类简史");
+    snapshot.recommendedBooks.append(book);
+
+    Library::Session reader;
+    reader.displayName = QStringLiteral("读者甲");
+    reader.role = Library::WorkerRole::Reader;
+    DashboardPage page(reader, snapshot);
+
+    // 数据总览没有搜索栏，也没有查找图书 / 查看我的图书馆 / 借阅提醒快捷按钮。
+    QCOMPARE(page.findChildren<QLineEdit *>().size(), 0);
+    const QStringList removed = {QStringLiteral("查找图书"),
+                                 QStringLiteral("查看我的图书馆"),
+                                 QStringLiteral("借阅提醒")};
+    for (auto *button : page.findChildren<QPushButton *>()) {
+        QVERIFY(!removed.contains(button->text()));
+    }
+
+    // 移除后仍用真实数据的四张概览卡维持首屏重心。
+    QCOMPARE(page.findChildren<QFrame *>(QStringLiteral("statCard")).size(), 4);
+    const auto values = page.findChildren<QLabel *>(QStringLiteral("statValue"));
+    QCOMPARE(values.size(), 4);
+    QCOMPARE(values.at(0)->text(), QStringLiteral("12"));
+    QCOMPARE(values.at(1)->text(), QStringLiteral("9"));
+    QCOMPARE(values.at(2)->text(), QStringLiteral("1"));
+    QCOMPARE(values.at(3)->text(), QStringLiteral("1"));
 }
 
 void PageWidgetsTest::readerManagementFiltersRows()
@@ -156,6 +195,32 @@ void PageWidgetsTest::workerManagementLimitsAdministratorEditing()
     QVERIFY(!editButton->isEnabled());
     table->selectRow(2); // 馆员可由普通管理员维护
     QVERIFY(editButton->isEnabled());
+}
+
+void PageWidgetsTest::noticeBarAutoHidesAndNewMessageResetsTimer()
+{
+    namespace TableKit = Library::Presentation::TableKit;
+    // 时长按语气分级：成功短、错误留出阅读时间，但都在数秒内消失。
+    QVERIFY(TableKit::noticeDuration(QStringLiteral("ok"))
+            < TableKit::noticeDuration(QStringLiteral("err")));
+    QCOMPARE(TableKit::noticeDuration(QStringLiteral("err")), 8000);
+
+    QLabel label;
+    TableKit::notice(&label, QStringLiteral("err"), QStringLiteral("下架失败"), 120);
+    QVERIFY(!label.isHidden());
+    QTest::qWait(220);
+    QVERIFY(label.isHidden());
+    QVERIFY(label.text().isEmpty());
+
+    // 新消息重置上一条的计时器，不会被旧计时器提前隐藏。
+    TableKit::notice(&label, QStringLiteral("err"), QStringLiteral("第一条"), 160);
+    QTest::qWait(100);
+    TableKit::notice(&label, QStringLiteral("ok"), QStringLiteral("第二条"), 160);
+    QTest::qWait(100);
+    QVERIFY(!label.isHidden());
+    QCOMPARE(label.text(), QStringLiteral("第二条"));
+    QTest::qWait(200);
+    QVERIFY(label.isHidden());
 }
 
 QTEST_MAIN(PageWidgetsTest)

@@ -1,0 +1,31 @@
+/* =========================================================================
+ * dashboard.qss — 工作台 / 列表 / 封面 / 推荐网格
+ * 读者端数据总览已移除发现搜索栏与快捷按钮，仅保留真实数据概览与内容区。
+ * ========================================================================= */
+QListWidget#popularCategories { border: 0; background: transparent; }
+QListWidget#popularCategories::item {
+    background: #EAF6F8; color: #198CA5;
+    border: 1px solid #B7DDE5; border-radius: 16px;
+    padding: 6px 12px; font-size: 12px;
+}
+QListWidget#popularCategories::item:hover { background: #DDF0F4; }
+QListWidget#popularCategories::item:selected { background: #198CA5; color: #FFFFFF; }
+
+QListWidget#recommendationGrid, QListWidget#bookCatalog {
+    border: 0; background: transparent; font-size: 12px;
+}
+QListWidget#recommendationGrid::item, QListWidget#bookCatalog::item {
+    background: #FFFFFF; border: 1px solid #E3EBED;
+    border-radius: 9px; padding: 8px; color: #263B42;
+}
+QListWidget#recommendationGrid::item:hover, QListWidget#bookCatalog::item:hover {
+    border: 1px solid #8FCBD8; background: #F2FAFB;
+}
+QListWidget#recommendationGrid::item:selected, QListWidget#bookCatalog::item:selected {
+    border: 1px solid #198CA5; background: #EAF6F8; color: #176F82;
+}
+
+QLabel#uiBookCover {
+    color: #FFFFFF; font-size: 9px; font-weight: 700;
+}
+QFrame#uiKv QLabel { font-size: 12px; }

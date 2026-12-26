@@ -1,0 +1,13 @@
+/* =========================================================================
+ * dialogs.qss — 模态弹窗 / 消息框 / 输入对话框
+ * ========================================================================= */
+QDialog, QMessageBox, QInputDialog {
+    background: #FFFFFF;
+    border: 1px solid #E3EBED;
+    border-radius: 12px;
+}
+QDialog QLabel, QMessageBox QLabel, QInputDialog QLabel {
+    font-size: 13px; color: #263B42; background: transparent;
+}
+QDialogButtonBox QPushButton { min-width: 84px; }
+QLabel#fieldError { color: #D9534F; font-size: 12px; }

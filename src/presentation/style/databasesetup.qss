@@ -1,0 +1,19 @@
+/* =========================================================================
+ * databasesetup.qss — 首次运行 / 重新配置数据库连接向导
+ * ========================================================================= */
+QDialog#uiDatabaseSetupDialog {
+    background: #FFFFFF;
+    border: 1px solid #E3EBED;
+    border-radius: 12px;
+}
+QDialog#uiDatabaseSetupDialog QLabel { background: transparent; }
+QDialog#uiDatabaseSetupDialog QFrame#uiCard QLineEdit,
+QDialog#uiDatabaseSetupDialog QFrame#uiCard QSpinBox {
+    min-height: 34px;
+}
+QDialog#uiDatabaseSetupDialog QCheckBox {
+    font-size: 12px; color: #64777D; spacing: 4px;
+}
+QLabel#uiSetupFoot {
+    font-size: 11px; color: #64777D;
+}

@@ -1,4 +1,6 @@
 #include "presentation/mainwindow/mainwindow.h"
+#include "presentation/style/styletokens.h"
+
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -30,9 +32,7 @@ void MainWindow::login()
     audit(QStringLiteral("登录"), session.username);
 
     buildMainPage();
-    profileButton->setText(session.displayName.isEmpty()
-                                ? session.username
-                                : session.displayName);
+    updateSessionIdentity();
     const QString libraryLabel = QStringLiteral("我的图书馆");
     navigation->item(1)->setData(Qt::UserRole, libraryLabel);
     navigation->item(1)->setData(Qt::AccessibleTextRole, libraryLabel);
@@ -70,6 +70,9 @@ void MainWindow::login()
     auditPage->setSession(session);
     refreshLoans();
     refreshNotifications();
+    // 进入主界面后恢复管理端最小尺寸，登录界面的自由缩放不影响固定栅格布局。
+    setMinimumSize(Library::Presentation::Tokens::MinWindowWidth,
+                   Library::Presentation::Tokens::MinWindowHeight);
     navigation->setCurrentRow(0);
     mainContent->setCurrentIndex(0);
     pages->setCurrentIndex(1);
@@ -80,6 +83,10 @@ void MainWindow::logout()
     audit(QStringLiteral("退出登录"), appContext.session().username);
     appContext.logout();
     loginPage->clearInputs();
+    // 回到登录页重新开放自由缩放；若此前最大化则先还原，避免登录卡片被拉伸。
+    if (isMaximized()) showNormal();
+    setMinimumSize(Library::Presentation::Tokens::LoginMinWindowWidth,
+                   Library::Presentation::Tokens::LoginMinWindowHeight);
     pages->setCurrentIndex(0);
 }
 

@@ -150,9 +150,9 @@ Books Management System/
 | 路径 | 用途 |
 |---|---|
 | `.gitignore` | 忽略 `build*/`、`*.exe`、Qt/IDE 生成文件等 |
-| `CMakeLists.txt` | 定义 `library_domain`、`library_application`、`library_infrastructure` 三个静态库，`library_core` 聚合接口库，`BooksManagementSystem` 可执行程序，以及 10 个测试目标 |
+| `CMakeLists.txt` | 定义 `library_domain`、`library_application`、`library_infrastructure` 三个静态库，`library_core` 聚合接口库，`BooksManagementSystem` 可执行程序，以及 11 个测试目标 |
 | `README.md` | 项目简介、快速开始、架构概览、文档索引 |
-| `scripts/run_library.ps1` | 从用户环境变量读取 `LIBRARY_DB_*`，然后启动 `build/Books Management System.exe` |
+| `scripts/run_library.ps1` | 定位并启动 `build` 下的 `Books Management System.exe`，不再需要环境变量 |
 | `sql/library_mvp.sql` | 建库建表（16 张表）并写入演示公告；表清单见 [database.md](./database.md) |
 | `docs/architecture.md` | 架构主文档：总体架构、构建依赖、分层职责、授权/查询/事务/同步机制、架构边界 |
 | `docs/database.md` | 数据库初始化、连接配置、表职责与 ER、迁移、事务并发、多客户端刷新 |
@@ -207,7 +207,8 @@ Books Management System/
 | 文件 | 用途 |
 |---|---|
 | `ApplicationServices.*` | **组合根**：持有连接、10 个仓储和 10 个应用服务；`initialize()` 负责连库、迁移、重载设置，`registry()` 返回服务引用集合 |
-| `mysql/MySqlConnection.*` | 按 `LIBRARY_DB_HOST/PORT/NAME/USER/PASSWORD` 环境变量建立 `QMYSQL` 连接（默认库 `library_mvp`） |
+| `config/ConnectionSettings.*` | 首次运行向导保存的连接参数持久化（QSettings INI + Windows DPAPI 加密密码） |
+| `mysql/MySqlConnection.*` | 优先按已保存配置建立 `QMYSQL` 连接（默认库 `library_mvp`），无配置时兼容回退 `LIBRARY_DB_*` 环境变量 |
 | `mysql/MigrationManager.*` | 启动时幂等建表、补缺失字段/外键、初始化 `data_revisions`，兼容旧库 |
 | `mysql/DataRevisions.*`、`DataRevisionReader.h` | 读取 `data_revisions` 表得到 `DataRevisions` |
 | `mysql/DatabaseRevisionWatcher.*` | 独立线程中的 `QObject`：每 2000ms 轮询版本号，发出 `revisionsChanged` / `errorOccurred` / `recovered` |
@@ -352,7 +353,7 @@ flowchart LR
     I["library_infrastructure<br/>infrastructure/**"]
     C["library_core（INTERFACE）<br/>聚合链接依赖"]
     APP["BooksManagementSystem<br/>main.cpp + presentation/**"]
-    T["10 个测试目标<br/>tests/**"]
+    T["11 个测试目标<br/>tests/**"]
 
     APP -->|"链接"| C
     T -->|"链接"| C
@@ -372,7 +373,7 @@ flowchart LR
 | `library_infrastructure` | `src/infrastructure/**` | MySQL、仓储、组合根、版本监视器 |
 | `library_core` | 无（`INTERFACE`） | 供可执行程序和测试链接的聚合入口 |
 | `BooksManagementSystem` | `src/main.cpp` + `src/presentation/**` | 桌面应用 |
-| 测试目标 | `tests/**` | 默认 10 个；MySQL 集成测试按选项追加 |
+| 测试目标 | `tests/**` | 默认 11 个；MySQL 集成测试按选项追加 |
 
 ### 2.3 一次写操作的调用链
 
@@ -788,7 +789,7 @@ flowchart TD
     A["main()<br/>src/main.cpp"] --> B["QApplication + 可选 QTranslator"]
     B --> C["ApplicationServices container<br/>构造函数中注入仓储与服务"]
     C --> D["container.initialize()"]
-    D --> D1["MySqlConnection::open()<br/>读取 LIBRARY_DB_*，加载 QMYSQL"]
+    D --> D1["ConnectionSettings::load()<br/>MySqlConnection::open() 加载 QMYSQL"]
     D1 --> D2["MigrationManager::migrate()<br/>幂等建表 / 补字段"]
     D2 --> D3["settingsService.reload()<br/>无记录时允许 NotFound"]
     D --> E{"启动成功?"}
@@ -888,8 +889,8 @@ flowchart LR
 要搞清楚的事：
 
 - 项目依赖 Qt（Core / Widgets / Sql / Test）与 MySQL，C++17；
-- 数据库名 `library_mvp`，连接参数来自 `LIBRARY_DB_*` 环境变量；
-- 有 10 个测试目标，默认使用内存仓储，不需要 MySQL 也能跑。
+- 数据库名 `library_mvp`，连接参数由首次运行向导采集并保存在用户配置目录（`database.ini`），无配置时兼容 `LIBRARY_DB_*` 环境变量；
+- 有 11 个测试目标，默认使用内存仓储，不需要 MySQL 也能跑。
 
 ```powershell
 cmake -S . -B build

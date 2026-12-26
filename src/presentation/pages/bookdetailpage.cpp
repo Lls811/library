@@ -1,4 +1,7 @@
+#include "presentation/style/styletokens.h"
 #include "presentation/pages/bookdetailpage.h"
+
+#include "presentation/widgets/statusbadge.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -18,9 +21,9 @@ QPixmap coverPixmap(const Book &book)
     }
     if (cover.isNull()) {
         cover = QPixmap(240, 320);
-        cover.fill(QColor("#E9E4D9"));
+        cover.fill(Library::Presentation::Tokens::Soft);
         QPainter painter(&cover);
-        painter.setPen(QColor("#647278"));
+        painter.setPen(Library::Presentation::Tokens::Heading);
         painter.drawText(cover.rect().adjusted(12, 12, -12, -12), Qt::AlignCenter,
                          QStringLiteral("暂无封面"));
     }
@@ -40,12 +43,13 @@ BookDetailPage::BookDetailPage(const QList<Book> &bookList, QWidget *parent)
     : QWidget(parent), books(bookList)
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(24, 20, 24, 20);
-    root->setSpacing(12);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(14);
 
     auto *breadcrumbRow = new QHBoxLayout;
     auto *backButton = new QPushButton(QStringLiteral("‹  图书目录"));
     backButton->setObjectName(QStringLiteral("breadcrumbBack"));
+    backButton->setProperty("kind", QStringLiteral("ghost"));
     breadcrumbLabel = new QLabel(QStringLiteral("图书目录"));
     breadcrumbLabel->setObjectName(QStringLiteral("breadcrumb"));
     breadcrumbRow->addWidget(backButton);
@@ -58,8 +62,7 @@ BookDetailPage::BookDetailPage(const QList<Book> &bookList, QWidget *parent)
     coverLabel = new QLabel;
     coverLabel->setFixedSize(240, 320);
     coverLabel->setAlignment(Qt::AlignCenter);
-    coverLabel->setStyleSheet(QStringLiteral(
-        "background:#E9E4D9;border:1px solid #DDD6C8;border-radius:12px;"));
+    coverLabel->setObjectName(QStringLiteral("bookCoverLarge"));
     content->addWidget(coverLabel, 0, Qt::AlignTop);
 
     auto *information = new QVBoxLayout;
@@ -71,10 +74,10 @@ BookDetailPage::BookDetailPage(const QList<Book> &bookList, QWidget *parent)
     metadataLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     authorBooksButton = new QPushButton(QStringLiteral("查看作者其他图书"));
     authorBooksButton->setObjectName(QStringLiteral("authorBooksButton"));
-    authorBooksButton->setFlat(true);
+    authorBooksButton->setProperty("kind", QStringLiteral("ghost"));
     publisherBooksButton = new QPushButton(QStringLiteral("查看出版社图书"));
     publisherBooksButton->setObjectName(QStringLiteral("publisherBooksButton"));
-    publisherBooksButton->setFlat(true);
+    publisherBooksButton->setProperty("kind", QStringLiteral("ghost"));
     auto *relatedBooks = new QHBoxLayout;
     relatedBooks->addWidget(authorBooksButton);
     relatedBooks->addWidget(publisherBooksButton);
@@ -89,7 +92,9 @@ BookDetailPage::BookDetailPage(const QList<Book> &bookList, QWidget *parent)
     information->addWidget(titleLabel);
     information->addWidget(metadataLabel);
     information->addLayout(relatedBooks);
-    information->addWidget(new QLabel(QStringLiteral("内容简介")));
+    auto *descriptionTitle = new QLabel(QStringLiteral("内容简介"));
+    descriptionTitle->setObjectName(QStringLiteral("uiSectionTitle"));
+    information->addWidget(descriptionTitle);
     information->addWidget(descriptionLabel);
     information->addStretch();
     content->addLayout(information, 1);
@@ -98,22 +103,20 @@ BookDetailPage::BookDetailPage(const QList<Book> &bookList, QWidget *parent)
     operations->setObjectName(QStringLiteral("bookOperations"));
     operations->setMinimumWidth(190);
     operations->setMaximumWidth(240);
-    operations->setStyleSheet(QStringLiteral(
-        "QFrame#bookOperations{background:#FFFFFF;border:1px solid #DDE5E8;"
-        "border-radius:12px;}"));
     auto *operationLayout = new QVBoxLayout(operations);
     operationLayout->setContentsMargins(16, 16, 16, 16);
     operationLayout->setSpacing(12);
     auto *operationTitle = new QLabel(QStringLiteral("馆藏与借阅"));
-    operationTitle->setStyleSheet(QStringLiteral("font-size:16px;font-weight:600;"));
+    operationTitle->setObjectName(QStringLiteral("uiHeading"));
     availabilityLabel->setWordWrap(true);
-    availabilityLabel->setStyleSheet(QStringLiteral(
-        "font-size:15px;font-weight:600;color:#1F3A44;padding:8px 0;"));
     borrowButton = new QPushButton(QStringLiteral("办理借阅"));
     borrowButton->setObjectName(QStringLiteral("primaryButton"));
     reserveButton = new QPushButton(QStringLiteral("无库存时预约"));
     reserveButton->setObjectName(QStringLiteral("reserveButton"));
+    reserveButton->setProperty("kind", QStringLiteral("secondary"));
     operationLayout->addWidget(operationTitle);
+    availabilityBadge = new StatusBadge(StatusBadge::Tone::Ok, QStringLiteral("可借"));
+    operationLayout->addWidget(availabilityBadge, 0, Qt::AlignLeft);
     operationLayout->addWidget(availabilityLabel);
     operationLayout->addWidget(borrowButton);
     operationLayout->addWidget(reserveButton);
@@ -182,6 +185,12 @@ bool BookDetailPage::showBook(int bookId)
         authorBooksButton->setEnabled(!authorSearchKeyword.isEmpty());
         publisherSearchKeyword = book.publisher.trimmed();
         publisherBooksButton->setEnabled(!publisherSearchKeyword.isEmpty());
+        if (availabilityBadge) {
+            availabilityBadge->setStatus(book.available > 0 ? StatusBadge::Tone::Ok
+                                                             : StatusBadge::Tone::Warn,
+                                         book.available > 0 ? QStringLiteral("可借")
+                                                            : QStringLiteral("已借出"));
+        }
         availabilityLabel->setText(
             QStringLiteral("馆藏 %1 册 · 可借 %2 册 · %3")
                 .arg(book.total)
@@ -204,6 +213,9 @@ bool BookDetailPage::showBook(int bookId)
     authorBooksButton->setEnabled(false);
     publisherBooksButton->setEnabled(false);
     availabilityLabel->clear();
+    if (availabilityBadge) {
+        availabilityBadge->setStatus(StatusBadge::Tone::Gray, QStringLiteral("未知"));
+    }
     descriptionLabel->setText(QStringLiteral("图书可能已被移除或数据已更新。"));
     borrowButton->setEnabled(false);
     reserveButton->setEnabled(false);

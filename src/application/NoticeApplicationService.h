@@ -2,6 +2,7 @@
 #define LIBRARY_APPLICATION_NOTICEAPPLICATIONSERVICE_H
 
 #include "application/Authorization.h"
+#include "application/dto/NotificationSnapshot.h"
 #include "application/dto/NoticeRecord.h"
 #include "application/ports/Repositories.h"
 #include "common/OperationResult.h"
@@ -29,6 +30,12 @@ public:
                            const QString &content);
     OperationResult remove(const Session &actor, int id);
     OperationResult setPublished(const Session &actor, int id, bool published);
+    // 馆员在借阅管理页发送「图书借阅到期提醒」：把即将到期/已逾期借阅汇总成一条
+    // 已发布公告，读者在通知中心即可看到。管理员不代办借阅，故用 canManageBooks 授权。
+    OperationResult sendDueReminder(const Session &actor,
+                                    const QList<LoanReminder> &dueSoon,
+                                    const QList<LoanReminder> &overdue,
+                                    int &remindedCount);
 
 private:
     INoticeRepository &repository;

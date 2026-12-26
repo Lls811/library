@@ -1,0 +1,79 @@
+/* =========================================================================
+ * table.qss — 统一表格规范：固定表头 / 行高 38 / hover / 选中 / 分页
+ * ========================================================================= */
+QTableWidget, QTableView {
+    background: #FFFFFF;
+    border: 0;
+    gridline-color: #EFF4F5;
+    font-size: 13px;
+    selection-background-color: #EAF6F8;
+    selection-color: #263B42;
+    alternate-background-color: #FFFFFF;
+}
+QTableWidget::item, QTableView::item { padding: 6px 8px; border-bottom: 1px solid #EFF4F5; }
+QTableWidget::item:hover, QTableView::item:hover { background: #F2FAFB; }
+QTableWidget::item:selected, QTableView::item:selected { background: #EAF6F8; color: #176F82; }
+
+QHeaderView::section {
+    background: #FAFCFC;
+    color: #64777D;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 10px 14px;
+    border: 0;
+    border-bottom: 1px solid #E3EBED;
+}
+QHeaderView::section:hover { background: #F2FAFB; }
+QTableWidget QTableCornerButton::section, QTableView QTableCornerButton::section {
+    background: #FAFCFC; border: 0;
+}
+QTableWidget::item:focus, QTableView::item:focus { border: 0; outline: 0; }
+
+QFrame#uiTableFoot {
+    background: #FFFFFF;
+    border: 0;
+    border-top: 1px solid #E3EBED;
+    font-size: 12px;
+    color: #64777D;
+}
+QFrame#uiTableFoot QLabel { font-size: 12px; color: #64777D; }
+QPushButton#uiPager {
+    min-width: 26px; max-width: 34px; min-height: 26px; max-height: 26px;
+    padding: 0; border: 1px solid #E3EBED; border-radius: 6px;
+    background: #FFFFFF; color: #5B6F75; font-size: 12px;
+}
+QPushButton#uiPager:hover { border-color: #B7DDE5; color: #198CA5; }
+QPushButton#uiPager[active="true"] {
+    background: #198CA5; color: #FFFFFF; border-color: #198CA5; font-weight: 600;
+}
+
+/* 标签页 */
+QTabWidget::pane { border: 0; background: transparent; top: -1px; }
+QTabBar::tab {
+    padding: 9px 16px; font-size: 13px; color: #64777D;
+    background: transparent; border: 0; border-bottom: 2px solid transparent;
+}
+QTabBar::tab:hover { color: #198CA5; }
+QTabBar::tab:selected { color: #198CA5; font-weight: 700; border-bottom-color: #198CA5; }
+
+/* 表格内文字按钮 */
+QPushButton#uiTextButton {
+    border: 0; background: transparent; color: #198CA5;
+    padding: 0 6px; min-height: 24px; font-size: 13px;
+}
+QPushButton#uiTextButton:hover { text-decoration: underline; }
+QPushButton#uiTextButton[danger="true"] { color: #D9534F; }
+
+/* StatusBadge 所在单元格容器 */
+QWidget#uiBadgeCell { background: transparent; border: 0; }
+
+/* 借阅记录主操作条 */
+QFrame#loanActionBar {
+    background: #FFFFFF;
+    border: 1px solid #E3EBED;
+    border-radius: 10px;
+}
+QFrame#loanActionBar QPushButton#returnButton,
+QFrame#loanActionBar QPushButton#remindButton {
+    min-height: 38px; padding: 0 18px; font-size: 13px; font-weight: 600;
+}

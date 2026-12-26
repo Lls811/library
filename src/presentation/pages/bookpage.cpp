@@ -1,8 +1,12 @@
 #include "presentation/pages/bookpage.h"
+#include "presentation/widgets/confirmdialog.h"
+#include "presentation/widgets/tablekit.h"
+#include "presentation/style/styletokens.h"
 
 #include <QBrush>
 #include <QCheckBox>
 #include <QColor>
+#include <QCursor>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -28,10 +32,11 @@ using Application::BookQuery;
 
 namespace {
 
-QPushButton *makeButton(const QString &text)
+QPushButton *makeButton(const QString &text, const QString &kind = {})
 {
     auto *button = new QPushButton(text);
-    button->setMinimumHeight(30);
+    button->setCursor(Qt::PointingHandCursor);
+    if (!kind.isEmpty()) button->setProperty("kind", kind);
     return button;
 }
 
@@ -41,8 +46,8 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
     : QWidget(parent), bookService(service)
 {
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(10);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(14);
 
     // 第一行：搜索与筛选条件。
     auto *filters = new QHBoxLayout;
@@ -57,7 +62,7 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
     showArchived = new QCheckBox(QStringLiteral("显示已下架"));
 
     auto *queryButton = makeButton(QStringLiteral("查询"));
-    auto *refreshButton = makeButton(QStringLiteral("刷新"));
+    auto *refreshButton = makeButton(QStringLiteral("刷新"), QStringLiteral("ghost"));
 
     filters->addWidget(new QLabel(QStringLiteral("搜索")));
     filters->addWidget(searchEdit, 1);
@@ -71,13 +76,13 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
     // 第二行：库存汇总和写操作按钮。
     auto *actions = new QHBoxLayout;
     summaryLabel = new QLabel;
-    summaryLabel->setStyleSheet(QStringLiteral("color:#555555;"));
+    summaryLabel->setObjectName(QStringLiteral("uiMuted"));
 
-    addButton = makeButton(QStringLiteral("新增图书"));
+    addButton = makeButton(QStringLiteral("新增图书"), QStringLiteral("primary"));
     editButton = makeButton(QStringLiteral("编辑"));
     archiveButton = makeButton(QStringLiteral("下架"));
     restoreButton = makeButton(QStringLiteral("恢复上架"));
-    removeButton = makeButton(QStringLiteral("删除"));
+    removeButton = makeButton(QStringLiteral("删除"), QStringLiteral("danger"));
 
     actions->addWidget(summaryLabel);
     actions->addStretch();
@@ -103,6 +108,7 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
     table->verticalHeader()->setVisible(false);
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    TableKit::apply(table);
 
     auto *details = new QGroupBox(QStringLiteral("图书详情"));
     details->setMinimumWidth(250);
@@ -111,7 +117,7 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
 
     detailTitle = new QLabel;
     detailTitle->setWordWrap(true);
-    detailTitle->setStyleSheet(QStringLiteral("font-size:17px;font-weight:600;color:#1f4e79;"));
+    detailTitle->setObjectName(QStringLiteral("uiHeading"));
     detailAuthor = new QLabel;
     detailKind = new QLabel;
     detailStock = new QLabel;
@@ -119,7 +125,7 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
     detailState = new QLabel;
     detailKindInfo = new QLabel;
     detailKindInfo->setWordWrap(true);
-    detailKindInfo->setStyleSheet(QStringLiteral("color:#666666;"));
+    detailKindInfo->setObjectName(QStringLiteral("uiMuted"));
 
     detailsLayout->addWidget(detailTitle);
     detailsLayout->addWidget(detailAuthor);
@@ -129,8 +135,16 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
     detailsLayout->addWidget(detailKindInfo);
     detailsLayout->addStretch();
 
+    auto *tablePane = new QWidget;
+    auto *tablePaneLayout = new QVBoxLayout(tablePane);
+    tablePaneLayout->setContentsMargins(0, 0, 0, 0);
+    tablePaneLayout->setSpacing(0);
+    tablePaneLayout->addWidget(table, 1);
+    TableKit::attachPager(tablePaneLayout, table, 20,
+                          QStringLiteral("没有符合条件的图书，试试调整搜索或筛选条件。"));
+
     auto *splitter = new QSplitter(Qt::Horizontal);
-    splitter->addWidget(table);
+    splitter->addWidget(tablePane);
     splitter->addWidget(details);
     splitter->setStretchFactor(0, 4);
     splitter->setStretchFactor(1, 1);
@@ -139,7 +153,8 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
     layout->addWidget(splitter, 1);
 
     statusLabel = new QLabel;
-    statusLabel->setStyleSheet(QStringLiteral("color:#1f6f3f;"));
+    statusLabel->setObjectName(QStringLiteral("uiNoticeBar"));
+    statusLabel->hide();
     layout->addWidget(statusLabel);
 
     connect(queryButton, &QPushButton::clicked, this, &BookPage::applyFilter);
@@ -210,10 +225,13 @@ void BookPage::refresh()
     const int keepId = selectedBookId();
     const auto found = bookService.searchBooks(query, PageRequest{1, PageRequest::MaximumPageSize});
     if (!found.ok) {
-        statusLabel->setText(found.message);
+        TableKit::notice(statusLabel, QStringLiteral("err"),
+                         found.message + QStringLiteral("  ·  点「刷新」重试"));
         return;
     }
+    TableKit::notice(statusLabel, QStringLiteral("info"), QString());
     fillTable(found.items);
+    TableKit::sync(table);
     if (keepId > 0) {
         focusBook(keepId);
     }
@@ -232,7 +250,7 @@ void BookPage::refreshKinds()
     // kinds 表中的分类优先，停用的分类也保留在筛选列表里并标注状态。
     const auto kindsResult = bookService.queryKinds(false);
     if (!kindsResult.ok) {
-        statusLabel->setText(kindsResult.message);
+        TableKit::notice(statusLabel, QStringLiteral("err"), kindsResult.message);
         kindFilter->blockSignals(signalsBlocked);
         return;
     }
@@ -278,7 +296,7 @@ void BookPage::applyFilter()
 void BookPage::fillTable(const QList<Book> &rows)
 {
     table->setRowCount(0);
-    const QColor archivedColor(0x88, 0x88, 0x88);
+    const QColor archivedColor = Tokens::Muted;
 
     for (const auto &book : rows) {
         const int row = table->rowCount();
@@ -299,13 +317,18 @@ void BookPage::fillTable(const QList<Book> &rows)
         availableItem->setTextAlignment(Qt::AlignCenter);
         table->setItem(row, 5, availableItem);
 
-        auto *stateItem = new QTableWidgetItem(book.archived ? QStringLiteral("已下架")
-                                                             : QStringLiteral("在架"));
-        stateItem->setTextAlignment(Qt::AlignCenter);
-        table->setItem(row, 6, stateItem);
+        TableKit::setBadge(table, row, 6,
+            book.archived ? StatusBadge::Tone::Gray
+                          : (book.available > 0 ? StatusBadge::Tone::Ok
+                                                : StatusBadge::Tone::Warn),
+            book.archived ? QStringLiteral("已下架")
+                          : (book.available > 0 ? QStringLiteral("可借")
+                                                : QStringLiteral("已借出")));
 
         if (book.archived) {
             for (int column = 0; column < table->columnCount(); ++column) {
+                // 状态徽标列的 item 文本由透明前景隐藏，恢复颜色会让它与徽标重叠。
+                if (table->cellWidget(row, column)) continue;
                 if (auto *item = table->item(row, column)) {
                     item->setForeground(QBrush(archivedColor));
                 }
@@ -527,18 +550,15 @@ void BookPage::removeBook()
 
 void BookPage::showResult(const OperationResult &result)
 {
-    statusLabel->setText(result.message);
+    TableKit::notice(statusLabel, result.ok ? QStringLiteral("ok")
+                                            : QStringLiteral("err"), result.message);
     emit statusMessage(result.message);
-    if (!result.ok) {
-        QMessageBox::warning(this, QStringLiteral("图书管理"), result.message);
-    }
 }
 
 bool BookPage::confirm(const QString &title, const QString &text)
 {
-    return QMessageBox::question(this, title, text, QMessageBox::Yes | QMessageBox::No,
-                                 QMessageBox::No)
-           == QMessageBox::Yes;
+    return Library::Presentation::ConfirmDialog::ask(this, title, text,
+                                                      QStringLiteral("确认"), true);
 }
 
 bool BookPage::showBookDialog(Book &book, const QString &dialogTitle)
@@ -646,7 +666,7 @@ bool BookPage::showBookDialog(Book &book, const QString &dialogTitle)
     if (book.id > 0) {
         auto *hint = new QLabel(QStringLiteral("已借出 %1 册，总量不能小于该值。").arg(borrowed));
         hint->setWordWrap(true);
-        hint->setStyleSheet(QStringLiteral("color:#666666;"));
+        hint->setObjectName(QStringLiteral("uiMuted"));
         form->addRow(QStringLiteral("提示"), hint);
     }
 

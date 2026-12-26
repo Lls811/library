@@ -21,18 +21,22 @@ mysql -u root -p < sql\library_mvp.sql
 
 ## 2. 应用连接配置
 
-运行前设置环境变量（`LIBRARY_DB_USER` 和 `LIBRARY_DB_PASSWORD` 必填）：
+**首次运行向导**：直接启动 `Books Management System.exe`（或 `.\scripts\run_library.ps1`），首次启动会弹出「首次连接数据库」向导，填写主机、端口、数据库名、用户名和密码；点击「测试连接」验证通过后保存。此后每次启动自动读取该配置，**无需设置临时环境变量，也无需运行脚本传参**。
 
-```powershell
-$env:LIBRARY_DB_HOST = "127.0.0.1"
-$env:LIBRARY_DB_PORT = "3306"
-$env:LIBRARY_DB_NAME = "library_mvp"
-$env:LIBRARY_DB_USER = "library_app"
-$env:LIBRARY_DB_PASSWORD = Read-Host "MySQL application password"
-.\scripts\run_library.ps1
+配置保存在当前用户配置目录，不写入源码或 Git：
+
+```
+%APPDATA%\BooksManagementSystem\Books Management System\database.ini
 ```
 
-`scripts/run_library.ps1` 会从当前用户环境读取数据库连接变量并传入应用进程，不显示或保存密码。不要把真实密码写入源码、脚本或 Git。缺少 `QMYSQL` 插件时，检查 Qt 的 `sqldrivers` 目录以及 `libmariadb.dll` 搜索路径。
+- 密码在 Windows 上通过当前用户上下文的 DPAPI（`CryptProtectData`）加密后以 Base64 存盘，明文不会出现在配置文件中；其他平台降级为轻量混淆。加密结果与当前 Windows 用户绑定，换用户或换机器后需重新输入密码。
+- 实现位于 `src/infrastructure/config/ConnectionSettings.{h,cpp}` 与 `src/presentation/dialogs/databasesetupdialog.{h,cpp}`；`MySqlConnection::open()` 优先读取已保存配置，`MySqlConnection::testConnection()` 供向导做连接探测。
+- 已保存配置失效时（MySQL 未启动、密码变更等），启动阶段会自动弹出预填旧值的向导供修正；登录后管理员也可从右上角个人菜单「数据库连接设置…」修改，保存后重启应用完全生效。
+- 「测试连接」不通过时不会保存配置，可直接在向导内重试。删除上述 `database.ini` 即可恢复首次运行状态，或调用 `ConnectionSettings::clear()`。
+
+兼容旧部署方式：若没有保存配置，仍可回退读取 `LIBRARY_DB_HOST/PORT/NAME/USER/PASSWORD` 环境变量（集成测试 `mysql_connection_test` 走这条路径）；显式设置 `LIBRARY_DB_SOURCE=env` 可强制环境变量优先于已保存配置。
+
+`scripts/run_library.ps1` 现在只负责定位并启动可执行文件，可用 `-Executable <path>` 指定路径。不要把真实密码写入源码、脚本或 Git。缺少 `QMYSQL` 插件时，检查 Qt 的 `sqldrivers` 目录以及 `libmariadb.dll` 搜索路径。
 
 应用不会自动创建数据库，也不会回退到内置演示账号；空库必须先执行初始化 SQL。连接或迁移失败时会显示明确错误并阻止登录。
 
@@ -123,7 +127,7 @@ erDiagram
 
 ## 7. 验证
 
-默认关闭真实 MySQL 集成测试，普通构建运行 10 个使用内存仓储/Qt offscreen 的测试：
+默认关闭真实 MySQL 集成测试，普通构建运行 11 个使用内存仓储/Qt offscreen 的测试（含连接配置持久化测试）：
 
 ```powershell
 cmake -S . -B build
@@ -139,4 +143,4 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-`tests/database/mysql_connection_test.cpp` 在环境变量和数据库不可用时会跳过，当前覆盖初始化、连接、`data_revisions` 读取、图书/读者仓储读取和管理员统计查询的冒烟路径。真实 MySQL 的完整事务冲突、回滚和迁移回归仍需在部署环境按发布检查表补充验证。
+`tests/database/connection_settings_test.cpp` 覆盖配置保存/读取/加密/覆盖/清除，不需要真实数据库；`tests/database/mysql_connection_test.cpp` 在环境变量和数据库不可用时会跳过，当前覆盖初始化、连接、`data_revisions` 读取、图书/读者仓储读取和管理员统计查询的冒烟路径。真实 MySQL 的完整事务冲突、回滚和迁移回归仍需在部署环境按发布检查表补充验证。

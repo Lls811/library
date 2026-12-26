@@ -1,253 +1,208 @@
 #include "presentation/pages/statisticspage.h"
 
-#include "application/StatisticsApplicationService.h"
 #include "presentation/style/presentationstyle.h"
+#include "presentation/style/styletokens.h"
+#include "presentation/widgets/chartwidget.h"
+#include "presentation/widgets/statcard.h"
+#include "presentation/widgets/tablekit.h"
 
-#include <QComboBox>
+#include <QButtonGroup>
 #include <QFrame>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
-#include <QPainter>
 #include <QPushButton>
-#include <QStringList>
+#include <QScrollArea>
+#include <QStyle>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 
-#include <algorithm>
-
+namespace Library::Presentation {
 namespace {
 
-QTableWidget *createRankTable(const QStringList &headers)
+QFrame *makeChartCard(const QString &title, QWidget *chart, int minHeight = 230)
+{
+    auto *card = new QFrame;
+    card->setObjectName(QStringLiteral("uiCard"));
+    card->setMinimumHeight(minHeight);
+    auto *layout = new QVBoxLayout(card);
+    layout->setContentsMargins(16, 16, 18, 16);
+    layout->setSpacing(10);
+    auto *titleLabel = new QLabel(title, card);
+    titleLabel->setObjectName(QStringLiteral("uiSectionTitle"));
+    layout->addWidget(titleLabel);
+    layout->addWidget(chart, 1);
+    auto *empty = new QLabel(QStringLiteral("暂无数据，产生借阅记录后会自动统计。"), card);
+    empty->setObjectName(QStringLiteral("emptyState"));
+    empty->setAlignment(Qt::AlignCenter);
+    empty->hide();
+    layout->addWidget(empty);
+    return card;
+}
+
+void setChartEmpty(QFrame *card, bool empty)
+{
+    if (!card) return;
+    auto *hint = card->findChild<QLabel *>(QStringLiteral("emptyState"));
+    if (hint) hint->setVisible(empty);
+}
+
+QTableWidget *makeRankTable(const QStringList &headers)
 {
     auto *table = new QTableWidget;
     table->setColumnCount(headers.size());
     table->setHorizontalHeaderLabels(headers);
-    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table->setSelectionMode(QAbstractItemView::SingleSelection);
-    table->setAlternatingRowColors(true);
-    table->verticalHeader()->setVisible(false);
     table->horizontalHeader()->setStretchLastSection(true);
-    table->setMinimumHeight(180);
+    table->setMinimumHeight(150);
+    TableKit::apply(table);
     return table;
 }
 
-QLabel *createEmptyHint(const QString &text)
-{
-    auto *label = new QLabel(text);
-    label->setObjectName(QStringLiteral("emptyHint"));
-    label->setAlignment(Qt::AlignCenter);
-    label->hide();
-    return label;
-}
-
 } // namespace
-
-namespace Library::Presentation {
-
-TrendChart::TrendChart(QWidget *parent) : QWidget(parent)
-{
-    setMinimumHeight(200);
-}
-
-void TrendChart::setData(const QList<QPair<QDate, int>> &data)
-{
-    points = data;
-    update();
-}
-
-void TrendChart::paintEvent(QPaintEvent *)
-{
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.fillRect(rect(), Qt::white);
-
-    painter.setPen(QPen(QColor("#E5E7EB"), 1));
-    painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 6, 6);
-
-    if (points.isEmpty()) {
-        painter.setPen(QColor("#9CA3AF"));
-        painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("暂无借阅数据"));
-        return;
-    }
-
-    const QRectF plot = QRectF(rect()).adjusted(46, 18, -18, -34);
-
-    int maxValue = 0;
-    for (const auto &point : points) {
-        maxValue = std::max(maxValue, point.second);
-    }
-    if (maxValue <= 0) {
-        maxValue = 1;
-    }
-
-    for (int level = 0; level <= 4; ++level) {
-        const double ratio = level / 4.0;
-        const double y = plot.bottom() - plot.height() * ratio;
-        painter.setPen(QPen(QColor("#EEF2F7"), 1));
-        painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-
-        painter.setPen(QColor("#6B7280"));
-        painter.drawText(QRectF(0, y - 8, 40, 16),
-                         Qt::AlignRight | Qt::AlignVCenter,
-                         QString::number(qRound(maxValue * ratio)));
-    }
-
-    const int count = points.size();
-    const double slot = plot.width() / count;
-    const double barWidth = std::max(2.0, slot * 0.55);
-
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor("#3B82F6"));
-    for (int index = 0; index < count; ++index) {
-        const double height = plot.height() * points.at(index).second / double(maxValue);
-        if (height <= 0) {
-            continue;
-        }
-        const QRectF bar(plot.left() + slot * index + (slot - barWidth) / 2.0,
-                         plot.bottom() - height,
-                         barWidth,
-                         height);
-        painter.drawRoundedRect(bar, 2, 2);
-    }
-
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QColor("#6B7280"));
-    const int step = std::max(1, count / 7);
-    for (int index = 0; index < count; index += step) {
-        const double centerX = plot.left() + slot * index + slot / 2.0;
-        painter.drawText(QRectF(centerX - 24, plot.bottom() + 8, 48, 18),
-                         Qt::AlignHCenter,
-                         points.at(index).first.toString(QStringLiteral("MM-dd")));
-    }
-}
 
 StatisticsPage::StatisticsPage(Application::StatisticsApplicationService *service, QWidget *parent)
     : QWidget(parent), service(service)
 {
     Style::applyPageStyle(this);
 
-    auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(20, 20, 20, 20);
-    root->setSpacing(16);
+    auto *outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+    auto *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto *content = new QWidget;
+    content->setMinimumWidth(760); // 1000px 以下窗口自动收敛为横向滚动
+    outer->addWidget(scroll);
 
-    // 标题 + 说明 + 区间/刷新
+    auto *root = new QVBoxLayout(content);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(14);
+
+    // 标题 + 时间范围筛选（uiChip）
     auto *header = new QHBoxLayout;
-    header->setSpacing(12);
+    header->setSpacing(8);
     header->addWidget(Style::makeHeader(
         QStringLiteral("统计看板"),
-        QStringLiteral("馆藏、借阅与逾期的整体情况；数据来自图书与借还模块，点「刷新」获取最新结果。")));
-    header->addStretch();
-
-    rangeBox = new QComboBox;
-    rangeBox->addItem(QStringLiteral("近 7 天"), 7);
-    rangeBox->addItem(QStringLiteral("近 30 天"), 30);
-    rangeBox->addItem(QStringLiteral("近 90 天"), 90);
-    rangeBox->setCurrentIndex(1);
-
-    auto *refreshButton = Style::makeButton(QStringLiteral("刷新"), QStringLiteral("primary"));
-
-    header->addWidget(new QLabel(QStringLiteral("统计区间")));
-    header->addWidget(rangeBox);
-    header->addWidget(refreshButton);
+        QStringLiteral("借阅趋势、分类占比、热门图书与逾期情况；数据来自图书与借还模块。")), 1);
+    rangeGroup = new QButtonGroup(this);
+    rangeGroup->setExclusive(true);
+    const QList<QPair<QString, int>> ranges = {
+        {QStringLiteral("近 7 天"), 7}, {QStringLiteral("近 30 天"), 30},
+        {QStringLiteral("近 90 天"), 90}};
+    for (const auto &range : ranges) {
+        auto *chip = new QPushButton(range.first);
+        chip->setObjectName(QStringLiteral("uiChip"));
+        chip->setCheckable(true);
+        chip->setFixedHeight(28);
+        chip->setProperty("active", range.second == rangeDays
+                                       ? QStringLiteral("true") : QStringLiteral("false"));
+        chip->setChecked(range.second == rangeDays);
+        rangeGroup->addButton(chip, range.second);
+        header->addWidget(chip);
+        connect(chip, &QPushButton::clicked, this, [this, days = range.second] {
+            applyRange(days);
+        });
+    }
     root->addLayout(header);
 
-    // 指标卡
+    // 7 张公共 StatCard
     auto *cardGrid = new QGridLayout;
-    cardGrid->setHorizontalSpacing(12);
-    values[0] = addCard(cardGrid, 0, QStringLiteral("图书种类"));
-    values[1] = addCard(cardGrid, 1, QStringLiteral("藏书总量"));
-    values[2] = addCard(cardGrid, 2, QStringLiteral("可借册数"));
-    values[3] = addCard(cardGrid, 3, QStringLiteral("已借册数"));
-    values[4] = addCard(cardGrid, 4, QStringLiteral("逾期记录"));
-    values[5] = addCard(cardGrid, 5, QStringLiteral("注册读者"));
-    values[6] = addCard(cardGrid, 6, QStringLiteral("在岗馆员"));
+    cardGrid->setHorizontalSpacing(14);
+    cardGrid->setVerticalSpacing(14);
+    const QStringList captions = {
+        QStringLiteral("图书种类"), QStringLiteral("藏书总量"),
+        QStringLiteral("可借册数"), QStringLiteral("已借册数"),
+        QStringLiteral("逾期记录"), QStringLiteral("注册读者"),
+        QStringLiteral("在岗馆员")};
+    const QStringList icons = {QStringLiteral("种"), QStringLiteral("册"),
+                               QStringLiteral("可"), QStringLiteral("借"),
+                               QStringLiteral("逾"), QStringLiteral("读"),
+                               QStringLiteral("员")};
+    for (int i = 0; i < 7; ++i) {
+        cards[i] = new StatCard;
+        cards[i]->setCaption(captions.at(i));
+        cards[i]->setIconText(icons.at(i));
+        cards[i]->setDelta(QStringLiteral("来自统计服务实时数据"));
+        if (i == 4) cards[i]->setTone(StatCard::Tone::Alert);
+        cardGrid->addWidget(cards[i], i / 4, i % 4);
+    }
     root->addLayout(cardGrid);
 
-    // 趋势图
-    auto *chartTitle = new QLabel(QStringLiteral("借阅趋势"));
-    chartTitle->setObjectName(QStringLiteral("sectionTitle"));
-    root->addWidget(chartTitle);
-    chart = new TrendChart;
-    root->addWidget(chart, 1);
+    // 五类自绘图表：折线 ×2 / 环形 / 横向条 / 纵向条
+    trendChart = new LineChartWidget;
+    cumulativeChart = new LineChartWidget;
+    cumulativeChart->setColor(Tokens::Warning);
+    categoryChart = new DonutChartWidget;
+    topBooksChart = new HBarChartWidget;
+    recentChart = new VBarChartWidget;
 
-    // 热门榜
+    trendCard = makeChartCard(QStringLiteral("每日借阅趋势"), trendChart);
+    categoryCard = makeChartCard(QStringLiteral("分类借阅占比"), categoryChart);
+    topBooksCard = makeChartCard(QStringLiteral("热门图书 Top10"), topBooksChart, 300);
+    recentCard = makeChartCard(QStringLiteral("近 7 日借阅对比"), recentChart);
+    cumulativeCard = makeChartCard(QStringLiteral("累计借阅趋势"), cumulativeChart);
+
+    auto *chartsTop = new QHBoxLayout;
+    chartsTop->setSpacing(14);
+    chartsTop->addWidget(trendCard, 1);
+    chartsTop->addWidget(categoryCard, 1);
+    root->addLayout(chartsTop);
+
+    auto *chartsBottom = new QHBoxLayout;
+    chartsBottom->setSpacing(14);
+    chartsBottom->addWidget(topBooksCard, 1);
+    chartsBottom->addWidget(recentCard, 1);
+    chartsBottom->addWidget(cumulativeCard, 1);
+    root->addLayout(chartsBottom);
+
+    // 排名明细表：统一表头 / 排序 / 分页 / 空态
     auto *tables = new QHBoxLayout;
-    tables->setSpacing(12);
-
-    auto *booksBox = new QGroupBox(QStringLiteral("热门图书 Top10"));
+    tables->setSpacing(14);
+    auto *booksBox = new QGroupBox(QStringLiteral("热门图书明细"));
     auto *booksLayout = new QVBoxLayout(booksBox);
-    topBooksTable = createRankTable(
+    topBooksTable = makeRankTable(
         {QStringLiteral("排名"), QStringLiteral("书名"), QStringLiteral("借阅次数")});
-    topBooksHint = createEmptyHint(QStringLiteral("暂无借阅记录，借出图书后这里会自动统计。"));
     booksLayout->addWidget(topBooksTable);
-    booksLayout->addWidget(topBooksHint);
+    TableKit::attachPager(booksLayout, topBooksTable, 10,
+                          QStringLiteral("暂无借阅记录，借出图书后这里会自动统计。"));
 
-    auto *kindsBox = new QGroupBox(QStringLiteral("热门分类 Top10"));
+    auto *kindsBox = new QGroupBox(QStringLiteral("热门分类明细"));
     auto *kindsLayout = new QVBoxLayout(kindsBox);
-    topCategoriesTable = createRankTable(
+    topCategoriesTable = makeRankTable(
         {QStringLiteral("排名"), QStringLiteral("分类"), QStringLiteral("借阅次数")});
-    topCategoriesHint = createEmptyHint(QStringLiteral("暂无分类统计数据。"));
     kindsLayout->addWidget(topCategoriesTable);
-    kindsLayout->addWidget(topCategoriesHint);
-
+    TableKit::attachPager(kindsLayout, topCategoriesTable, 10,
+                          QStringLiteral("暂无分类统计数据。"));
     tables->addWidget(booksBox);
     tables->addWidget(kindsBox);
     root->addLayout(tables);
 
     statusLabel = new QLabel;
-    statusLabel->setObjectName(QStringLiteral("pageSubtitle"));
+    statusLabel->setObjectName(QStringLiteral("uiNoticeBar"));
+    statusLabel->hide();
     root->addWidget(statusLabel);
 
-    connect(refreshButton, &QPushButton::clicked, this, &StatisticsPage::refresh);
-    connect(rangeBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &StatisticsPage::refresh);
-
+    scroll->setWidget(content);
     refresh();
 }
 
-QLabel *StatisticsPage::addCard(QGridLayout *grid, int column, const QString &title)
+void StatisticsPage::applyRange(int days)
 {
-    auto *frame = new QFrame;
-    frame->setObjectName(QStringLiteral("statCard"));
-
-    auto *layout = new QVBoxLayout(frame);
-    layout->setContentsMargins(14, 12, 14, 12);
-    layout->setSpacing(2);
-
-    auto *caption = new QLabel(title);
-    caption->setObjectName(QStringLiteral("statCaption"));
-
-    auto *value = new QLabel(QStringLiteral("--"));
-    value->setObjectName(QStringLiteral("statValue"));
-
-    layout->addWidget(caption);
-    layout->addWidget(value);
-    grid->addWidget(frame, 0, column);
-    return value;
-}
-
-void StatisticsPage::fillTable(QTableWidget *table, const QList<QPair<QString, int>> &rows)
-{
-    if (!table) {
-        return;
+    rangeDays = days;
+    if (rangeGroup) {
+        auto *selected = rangeGroup->button(days);
+        for (auto *button : rangeGroup->buttons()) {
+            button->setProperty("active", button == selected
+                                             ? QStringLiteral("true") : QStringLiteral("false"));
+            button->style()->unpolish(button);
+            button->style()->polish(button);
+        }
     }
-    table->setRowCount(rows.size());
-    for (int row = 0; row < rows.size(); ++row) {
-        auto *rank = new QTableWidgetItem(QString::number(row + 1));
-        rank->setTextAlignment(Qt::AlignCenter);
-        auto *name = new QTableWidgetItem(rows.at(row).first);
-        auto *count = new QTableWidgetItem(QString::number(rows.at(row).second));
-        count->setTextAlignment(Qt::AlignCenter);
-
-        table->setItem(row, 0, rank);
-        table->setItem(row, 1, name);
-        table->setItem(row, 2, count);
-    }
+    refresh();
 }
 
 void StatisticsPage::setSession(const Library::Session &currentSession)
@@ -255,55 +210,135 @@ void StatisticsPage::setSession(const Library::Session &currentSession)
     session = currentSession;
 }
 
+void StatisticsPage::fillTable(QTableWidget *table, const QList<QPair<QString, int>> &rows)
+{
+    if (!table) return;
+    table->setRowCount(rows.size());
+    for (int row = 0; row < rows.size(); ++row) {
+        auto *rank = new QTableWidgetItem(QString::number(row + 1));
+        rank->setTextAlignment(Qt::AlignCenter);
+        auto *name = new QTableWidgetItem(rows.at(row).first);
+        auto *count = new QTableWidgetItem(QString::number(rows.at(row).second));
+        count->setTextAlignment(Qt::AlignCenter);
+        table->setItem(row, 0, rank);
+        table->setItem(row, 1, name);
+        table->setItem(row, 2, count);
+    }
+    TableKit::sync(table);
+}
+
+void StatisticsPage::applyDailyTrend(const QList<QPair<QDate, int>> &items)
+{
+    QVector<double> values;
+    QStringList labels, recentLabels;
+    values.reserve(items.size());
+    const int step = qMax(1, items.size() / 7);
+    for (int i = 0; i < items.size(); ++i) {
+        values.append(items.at(i).second);
+        labels.append(i % step == 0
+                          ? items.at(i).first.toString(QStringLiteral("MM-dd"))
+                          : QString());
+    }
+    QVector<double> cumulative;
+    cumulative.reserve(values.size());
+    double running = 0;
+    for (double value : values) {
+        running += value;
+        cumulative.append(running);
+    }
+    const int recentCount = qMin(7, values.size());
+    QVector<double> recent;
+    for (int i = values.size() - recentCount; i < values.size(); ++i) {
+        recent.append(values.at(i));
+        recentLabels.append(items.at(i).first.toString(QStringLiteral("MM-dd")));
+    }
+    int peakIndex = -1;
+    double peak = -1;
+    for (int i = 0; i < recent.size(); ++i) {
+        if (recent.at(i) > peak) { peak = recent.at(i); peakIndex = i; }
+    }
+    trendChart->setValues(values);
+    trendChart->setLabels(labels);
+    cumulativeChart->setValues(cumulative);
+    cumulativeChart->setLabels(labels);
+    recentChart->setValues(recent);
+    recentChart->setLabels(recentLabels);
+    recentChart->setHighlight(peakIndex);
+    setChartEmpty(trendCard, values.isEmpty());
+    setChartEmpty(cumulativeCard, cumulative.isEmpty());
+    setChartEmpty(recentCard, recent.isEmpty());
+}
+
+void StatisticsPage::applyCategories(const QList<QPair<QString, int>> &items, double rangeTotal)
+{
+    static const QColor palette[] = {Tokens::Series1, Tokens::Series2, Tokens::Series3,
+                                    Tokens::Series4, Tokens::Series5};
+    QVector<DonutChartWidget::Segment> segments;
+    const int count = qMin(5, items.size());
+    for (int i = 0; i < count; ++i) {
+        segments.append({items.at(i).first, double(items.at(i).second), palette[i]});
+    }
+    categoryChart->setSegments(segments);
+    categoryChart->setCenter(QString::number(qRound(rangeTotal)),
+                             QStringLiteral("近 %1 天借阅次数").arg(rangeDays));
+    setChartEmpty(categoryCard, segments.isEmpty());
+}
+
+void StatisticsPage::applyTopBooks(const QList<QPair<QString, int>> &items)
+{
+    QVector<HBarChartWidget::Row> rows;
+    for (const auto &item : items) {
+        rows.append({item.first, double(item.second), QString::number(item.second)});
+    }
+    topBooksChart->setRows(rows);
+    setChartEmpty(topBooksCard, rows.isEmpty());
+}
+
+void StatisticsPage::showFailure(const QString &message)
+{
+    TableKit::notice(statusLabel, QStringLiteral("err"),
+                     message.isEmpty() ? QString()
+                                       : message + QStringLiteral("  ·  切换时间范围可重试"));
+}
+
 void StatisticsPage::refresh()
 {
-    if (!service) {
-        return;
-    }
+    if (!service) return;
     const auto summary = service->summary(session);
     if (!summary.ok) {
-        if (statusLabel) statusLabel->setText(summary.message);
+        showFailure(summary.message);
         return;
     }
-    const auto &statistics = summary.items.first();
+    const auto &s = summary.items.first();
+    const qint64 metricValues[7] = {
+        s.totalTitles, s.totalCopies, s.availableCopies, s.borrowedCopies,
+        s.overdueLoans, s.registeredReaders, s.activeWorkers};
+    for (int i = 0; i < 7; ++i) {
+        if (cards[i]) cards[i]->setValue(metricValues[i]);
+    }
 
-    values[0]->setText(QString::number(statistics.totalTitles));
-    values[1]->setText(QString::number(statistics.totalCopies));
-    values[2]->setText(QString::number(statistics.availableCopies));
-    values[3]->setText(QString::number(statistics.borrowedCopies));
-    values[4]->setText(QString::number(statistics.overdueLoans));
-    values[5]->setText(QString::number(statistics.registeredReaders));
-    values[6]->setText(QString::number(statistics.activeWorkers));
-
-    const int days = rangeBox ? rangeBox->currentData().toInt() : 30;
-    const auto trend = service->dailyBorrows(session, days);
+    double rangeTotal = 0;
+    const auto trend = service->dailyBorrows(session, rangeDays);
     if (!trend.ok) {
-        if (statusLabel) statusLabel->setText(trend.message);
-        chart->setData({});
+        applyDailyTrend({});
+        showFailure(trend.message);
     } else {
-        chart->setData(trend.items);
+        for (const auto &point : trend.items) rangeTotal += point.second;
+        applyDailyTrend(trend.items);
+        showFailure(QString());
     }
 
     const auto topBooksResult = service->topBooks(session, 10);
     const auto topCategoriesResult = service->topCategories(session, 10);
     if (!topBooksResult.ok || !topCategoriesResult.ok) {
-        if (statusLabel) {
-            statusLabel->setText(!topBooksResult.ok ? topBooksResult.message
-                                                    : topCategoriesResult.message);
-        }
+        showFailure(!topBooksResult.ok ? topBooksResult.message
+                                       : topCategoriesResult.message);
         return;
     }
-    if (statusLabel) statusLabel->clear();
-
     fillTable(topBooksTable, topBooksResult.items);
-    const bool hasBooks = !topBooksResult.items.isEmpty();
-    if (topBooksTable) topBooksTable->setVisible(hasBooks);
-    if (topBooksHint) topBooksHint->setVisible(!hasBooks);
-
     fillTable(topCategoriesTable, topCategoriesResult.items);
-    const bool hasCategories = !topCategoriesResult.items.isEmpty();
-    if (topCategoriesTable) topCategoriesTable->setVisible(hasCategories);
-    if (topCategoriesHint) topCategoriesHint->setVisible(!hasCategories);
+    applyTopBooks(topBooksResult.items);
+    applyCategories(topCategoriesResult.items, rangeTotal);
 }
 
 } // namespace Library::Presentation

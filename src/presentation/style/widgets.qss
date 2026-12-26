@@ -1,0 +1,72 @@
+/* =========================================================================
+ * widgets.qss — 四个公共控件：StatCard / SearchBar / StatusBadge / ConfirmDialog
+ *              以及 StatusBanner / Pager / DetailDrawer 辅助控件
+ * ========================================================================= */
+QFrame#statCard {
+    background: #FFFFFF;
+    border: 1px solid #E3EBED;
+    border-radius: 10px;
+}
+QFrame#statCard[alert="true"] { border-color: #F0C9C8; }
+QLabel#statCaption { font-size: 12px; color: #64777D; }
+QLabel#statValue { font-size: 28px; font-weight: 700; color: #176F82; }
+QFrame#statCard[alert="true"] QLabel#statValue { color: #D9534F; }
+QLabel#statDelta { font-size: 11px; color: #64777D; }
+QLabel#statUp { font-size: 11px; font-weight: 600; color: #299D70; }
+QLabel#statDown { font-size: 11px; font-weight: 600; color: #D9534F; }
+QLabel#statIcon {
+    background: #EAF6F8; color: #198CA5;
+    border-radius: 9px;
+    min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px;
+    font-size: 15px; font-weight: 700;
+}
+QFrame#statCard[alert="true"] QLabel#statIcon { background: #FCEDEC; color: #D9534F; }
+
+/* SearchBar */
+QFrame#searchBar {
+    background: #FFFFFF; border: 1px solid #E3EBED; border-radius: 10px;
+}
+QFrame#uiField {
+    background: #FFFFFF; border: 1px solid #E3EBED; border-radius: 8px;
+    min-height: 34px; max-height: 34px;
+}
+QFrame#uiField QLineEdit, QFrame#uiField QComboBox {
+    border: 0; background: transparent; padding: 0; min-height: 30px;
+}
+QFrame#uiField QLineEdit:focus, QFrame#uiField QComboBox:focus { border: 0; }
+QLabel#uiFieldIcon { color: #64777D; }
+
+/* StatusBadge */
+QLabel#statusBadge {
+    font-size: 11px; font-weight: 600;
+    padding: 0 9px; border-radius: 11px;
+    min-height: 22px; max-height: 22px;
+}
+QLabel#statusBadge[tone="ok"]   { color: #299D70; background: #EAF7F0; }
+QLabel#statusBadge[tone="info"] { color: #198CA5; background: #EAF6F8; }
+QLabel#statusBadge[tone="warn"] { color: #C98A24; background: #FDF5E7; }
+QLabel#statusBadge[tone="err"]  { color: #D9534F; background: #FCEDEC; }
+QLabel#statusBadge[tone="gray"] { color: #64777D; background: #F0F4F5; }
+
+/* ConfirmDialog */
+QDialog#uiConfirmDialog { background: #FFFFFF; border: 1px solid #E3EBED; border-radius: 12px; }
+QLabel#uiDialogTitle { font-size: 16px; font-weight: 700; color: #176F82; }
+QLabel#uiDialogText { font-size: 13px; color: #5B6F75; }
+QLabel#uiDialogIcon {
+    background: #FCEDEC; color: #D9534F; border-radius: 8px;
+    min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px;
+}
+QDialog#uiConfirmDialog[normal="true"] QLabel#uiDialogIcon { background: #EAF6F8; color: #198CA5; }
+
+/* 抽屉 */
+QFrame#drawerMask { background: rgba(38, 59, 66, 46); }
+QFrame#detailDrawer { background: #FFFFFF; border-left: 1px solid #E3EBED; }
+QFrame#drawerHeader { background: #FFFFFF; border-bottom: 1px solid #E3EBED; }
+QFrame#drawerFooter { background: #FFFFFF; border-top: 1px solid #E3EBED; }
+QLabel#drawerTitle { font-size: 16px; font-weight: 700; color: #176F82; }
+
+/* 轻提示 Toast */
+QLabel#uiToast {
+    background: #263B42; color: #FFFFFF;
+    padding: 10px 18px; border-radius: 9px; font-size: 13px;
+}

@@ -106,7 +106,7 @@ flowchart LR
     Infrastructure["library_infrastructure<br/>MySQL、仓储、组合根、版本监视器"]
     Core["library_core（INTERFACE）<br/>聚合链接依赖"]
     AppTarget["BooksManagementSystem<br/>main.cpp + presentation/"]
-    Tests["10 个测试目标<br/>Qt Test + InMemoryStore / FaultyStore"]
+    Tests["11 个测试目标<br/>Qt Test + InMemoryStore / FaultyStore"]
 
     AppTarget -->|"链接"| Core
     Tests -->|"链接"| Core
@@ -126,7 +126,7 @@ flowchart LR
 | `library_infrastructure` | `src/infrastructure/mysql/*.cpp`、`repositories/*.cpp`、`ApplicationServices.cpp` | `library_application`、Qt Sql | MySQL 适配器、迁移、轮询基础设施与组合根 |
 | `library_core` | `INTERFACE` 接口库 | 三层库、Qt Widgets/Sql | 供可执行程序和测试链接的聚合入口 |
 | `BooksManagementSystem` | `src/main.cpp`、`src/presentation/**` | `library_core`、Qt Widgets/Sql | 桌面应用 |
-| 测试目标 | `tests/**` | `library_core`、Qt Test | 默认 10 个；MySQL 集成测试按选项追加 |
+| 测试目标 | `tests/**` | `library_core`、Qt Test | 默认 11 个；MySQL 集成测试按选项追加 |
 
 ### 3.2 源码结构
 
@@ -275,7 +275,7 @@ sequenceDiagram
     participant MySql as MySqlLoanRepository / MySqlReservationRepository
     participant DB as MySQL
 
-    User->>Page: 选择读者/图书并提交借阅
+    User->>Page: 读者在详情页提交借阅（馆员端不代办借还）
     Page->>Loan: borrowBook(session, readerId, bookId)
     Loan->>Auth: canActForReader(session, readerId)
     alt 未登录或越权

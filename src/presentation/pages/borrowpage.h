@@ -13,6 +13,7 @@
 #include <QWidget>
 
 class QComboBox;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -38,6 +39,8 @@ public:
     OperationResult borrow(int readerId, int bookId);
     OperationResult reserve(int readerId, int bookId);
     void showLoans(int status = 0);
+    // 桌面向导模式开启归还二次确认；单元测试构造页面时默认关闭，避免模态阻塞。
+    void setRequireReturnConfirmation(bool enabled);
 
 public slots:
     void refresh();
@@ -47,6 +50,8 @@ signals:
     void reservationsChanged();                //预约事务提交后刷新相关提醒
     void statusMessage(const QString &message); //成功提示，显示在状态栏
     void auditRequested(const QString &action, const QString &detail); //操作日志
+    // 馆员在借阅管理页发送「图书借阅到期提醒」，由主窗口调用应用层完成发布。
+    void reminderRequested();
 
 private slots:
     void refreshLoanTable();
@@ -65,6 +70,8 @@ private:
     void populateReservationEditors();
     void refreshHistoryTable();
     void updateReaderSummary();
+    // 借/还/续借成功后回到「当前借阅」视图，避免残留筛选把新记录挡住。
+    void resetLoanFilters();
     bool selectedLoan(Loan &loan) const;
     bool selectedReservation(Reservation &reservation) const;
     void handleResult(const OperationResult &result, const QString &failureTitle);
@@ -89,12 +96,18 @@ private:
     QLabel *pageTitle = nullptr;
     QLabel *pageSubtitle = nullptr;
     QLabel *historySummary = nullptr;
+    QLabel *loanActionTitle = nullptr;
+    QLabel *loanActionHint = nullptr;
+    QFrame *loanActionBar = nullptr;
+    QWidget *filterRowWidget = nullptr;
+    QWidget *borrowControlsRow = nullptr;
     QLabel *readerSummaryValues[4] = {nullptr, nullptr, nullptr, nullptr};
     QPushButton *borrowButton = nullptr;
     QPushButton *returnButton = nullptr;
     QPushButton *renewButton = nullptr;
     QPushButton *reserveButton = nullptr;
     QPushButton *cancelButton = nullptr;
+    QPushButton *remindButton = nullptr;
     QTableWidget *loanTable = nullptr;
     QTableWidget *reservationTable = nullptr;
     QTableWidget *historyTable = nullptr;
@@ -104,6 +117,7 @@ private:
     // 表格行到领域对象的映射：行号与这里的下标一一对应。
     QList<LoanView> loanRows;
     QList<Reservation> reservationRows;
+    bool requireReturnConfirmation = false;
 };
 
 } // namespace Library::Presentation

@@ -1,6 +1,11 @@
 #include "presentation/pages/workermanagementpage.h"
 
+#include "presentation/widgets/confirmdialog.h"
+#include "presentation/widgets/tablekit.h"
+#include "presentation/style/styletokens.h"
+
 #include <QBrush>
+#include <QCursor>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -25,10 +30,11 @@ using Library::Application::WorkerQuery;
 
 namespace {
 
-QPushButton *makeButton(const QString &text)
+QPushButton *makeButton(const QString &text, const QString &kind = {})
 {
     auto *button = new QPushButton(text);
-    button->setMinimumHeight(30);
+    button->setCursor(Qt::PointingHandCursor);
+    if (!kind.isEmpty()) button->setProperty("kind", kind);
     return button;
 }
 
@@ -39,8 +45,8 @@ WorkerManagementPage::WorkerManagementPage(
     : QWidget(parent), workerService(service)
 {
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(10);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(14);
 
     // 第一行：搜索与筛选，交互形式与图书管理页保持一致。
     auto *filters = new QHBoxLayout;
@@ -64,7 +70,7 @@ WorkerManagementPage::WorkerManagementPage(
     statusFilter->addItem(QStringLiteral("停用"), 2);
 
     auto *queryButton = makeButton(QStringLiteral("查询"));
-    auto *refreshButton = makeButton(QStringLiteral("刷新"));
+    auto *refreshButton = makeButton(QStringLiteral("刷新"), QStringLiteral("ghost"));
 
     filters->addWidget(new QLabel(QStringLiteral("搜索")));
     filters->addWidget(searchEdit, 1);
@@ -77,17 +83,17 @@ WorkerManagementPage::WorkerManagementPage(
     // 第二行：人员汇总和写操作按钮。
     auto *actions = new QHBoxLayout;
     summaryLabel = new QLabel;
-    summaryLabel->setStyleSheet(QStringLiteral("color:#555555;"));
+    summaryLabel->setObjectName(QStringLiteral("uiMuted"));
 
-    addButton = makeButton(QStringLiteral("新增人员"));
+    addButton = makeButton(QStringLiteral("新增人员"), QStringLiteral("primary"));
     addButton->setObjectName(QStringLiteral("workerAddButton"));
     editButton = makeButton(QStringLiteral("编辑"));
     editButton->setObjectName(QStringLiteral("workerEditButton"));
     enableButton = makeButton(QStringLiteral("启用"));
     enableButton->setObjectName(QStringLiteral("workerEnableButton"));
-    disableButton = makeButton(QStringLiteral("停用"));
+    disableButton = makeButton(QStringLiteral("停用"), QStringLiteral("danger"));
     disableButton->setObjectName(QStringLiteral("workerDisableButton"));
-    passwordButton = makeButton(QStringLiteral("修改密码"));
+    passwordButton = makeButton(QStringLiteral("修改密码"), QStringLiteral("secondary"));
     passwordButton->setObjectName(QStringLiteral("workerPasswordButton"));
 
     actions->addWidget(summaryLabel);
@@ -115,6 +121,7 @@ WorkerManagementPage::WorkerManagementPage(
     table->verticalHeader()->setVisible(false);
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    Library::Presentation::TableKit::apply(table);
 
     auto *details = new QGroupBox(QStringLiteral("人员详情"));
     details->setObjectName(QStringLiteral("workerDetails"));
@@ -125,7 +132,6 @@ WorkerManagementPage::WorkerManagementPage(
     detailTitle = new QLabel;
     detailTitle->setObjectName(QStringLiteral("workerDetailTitle"));
     detailTitle->setWordWrap(true);
-    detailTitle->setStyleSheet(QStringLiteral("font-size:17px;font-weight:600;color:#1f4e79;"));
     detailEmployeeNo = new QLabel;
     detailRole = new QLabel;
     detailAccount = new QLabel;
@@ -135,7 +141,7 @@ WorkerManagementPage::WorkerManagementPage(
     detailLastLogin->setWordWrap(true);
     detailNote = new QLabel;
     detailNote->setWordWrap(true);
-    detailNote->setStyleSheet(QStringLiteral("color:#666666;"));
+    detailNote->setObjectName(QStringLiteral("uiMuted"));
 
     detailsLayout->addWidget(detailTitle);
     detailsLayout->addWidget(detailEmployeeNo);
@@ -147,8 +153,17 @@ WorkerManagementPage::WorkerManagementPage(
     detailsLayout->addWidget(detailNote);
     detailsLayout->addStretch();
 
+    auto *tablePane = new QWidget;
+    auto *tablePaneLayout = new QVBoxLayout(tablePane);
+    tablePaneLayout->setContentsMargins(0, 0, 0, 0);
+    tablePaneLayout->setSpacing(0);
+    tablePaneLayout->addWidget(table, 1);
+    Library::Presentation::TableKit::attachPager(
+        tablePaneLayout, table, 20,
+        QStringLiteral("没有符合条件的人员，试试调整搜索或筛选条件。"));
+
     auto *splitter = new QSplitter(Qt::Horizontal);
-    splitter->addWidget(table);
+    splitter->addWidget(tablePane);
     splitter->addWidget(details);
     splitter->setStretchFactor(0, 4);
     splitter->setStretchFactor(1, 1);
@@ -158,7 +173,6 @@ WorkerManagementPage::WorkerManagementPage(
 
     statusLabel = new QLabel;
     statusLabel->setObjectName(QStringLiteral("workerStatusLabel"));
-    statusLabel->setStyleSheet(QStringLiteral("color:#1f6f3f;"));
     layout->addWidget(statusLabel);
 
     connect(queryButton, &QPushButton::clicked, this, &WorkerManagementPage::applyFilter);
@@ -238,10 +252,13 @@ void WorkerManagementPage::refresh()
     const auto found = workerService.searchWorkers(
         query, PageRequest{1, PageRequest::MaximumPageSize});
     if (!found.ok) {
-        statusLabel->setText(found.message);
+        Library::Presentation::TableKit::notice(statusLabel, QStringLiteral("err"),
+            found.message + QStringLiteral("  ·  点「刷新」重试"));
         return;
     }
+    Library::Presentation::TableKit::notice(statusLabel, QStringLiteral("info"), QString());
     fillTable(found.items);
+    Library::Presentation::TableKit::sync(table);
     if (keepId > 0) focusWorker(keepId);
     updateSummary();
     updateDetails();
@@ -256,7 +273,7 @@ void WorkerManagementPage::applyFilter()
 void WorkerManagementPage::fillTable(const QList<Worker> &rows)
 {
     table->setRowCount(0);
-    const QColor disabledColor(0x88, 0x88, 0x88);
+    const QColor disabledColor = Library::Presentation::Tokens::Muted;
     for (const auto &worker : rows) {
         const int row = table->rowCount();
         table->insertRow(row);
@@ -269,9 +286,11 @@ void WorkerManagementPage::fillTable(const QList<Worker> &rows)
         table->setItem(row, 3, new QTableWidgetItem(worker.phone));
         table->setItem(row, 4, new QTableWidgetItem(worker.username));
         table->setItem(row, 5, new QTableWidgetItem(roleText(worker.role)));
-        auto *stateItem = new QTableWidgetItem(statusText(worker.enabled));
-        stateItem->setTextAlignment(Qt::AlignCenter);
-        table->setItem(row, 6, stateItem);
+        Library::Presentation::TableKit::setBadge(
+            table, row, 6,
+            worker.enabled ? Library::Presentation::StatusBadge::Tone::Ok
+                           : Library::Presentation::StatusBadge::Tone::Gray,
+            statusText(worker.enabled));
         table->setItem(row, 7, new QTableWidgetItem(
             worker.lastLoginDate.isValid()
                 ? worker.lastLoginDate.toString(QStringLiteral("yyyy-MM-dd"))
@@ -430,7 +449,8 @@ bool WorkerManagementPage::showWorkerDialog(Worker &worker, const QString &dialo
 
 void WorkerManagementPage::showResult(const OperationResult &result)
 {
-    statusLabel->setText(result.message);
+    Library::Presentation::TableKit::notice(statusLabel,
+        result.ok ? QStringLiteral("ok") : QStringLiteral("err"), result.message);
     if (!result.ok) emit errorOccurred(result.message);
 }
 
@@ -501,6 +521,12 @@ void WorkerManagementPage::disableSelected()
         emit errorOccurred(QStringLiteral("请先选择人员。"));
         return;
     }
+    if (!Library::Presentation::ConfirmDialog::ask(
+            this, QStringLiteral("停用确认"),
+            QStringLiteral("确认停用「%1」的账号？停用后该账号将无法登录。").arg(worker->name),
+            QStringLiteral("确认停用"), true)) {
+        return;
+    }
     const auto result = workerService.setWorkerEnabled(session, worker->id, false);
     showResult(result);
     if (!result.ok) return;
@@ -522,6 +548,12 @@ void WorkerManagementPage::changeWorkerPassword()
         QStringLiteral("新密码（至少 5 个字符）："),
         QLineEdit::Password, {}, &accepted);
     if (!accepted) return;
+    if (!Library::Presentation::ConfirmDialog::ask(
+            this, QStringLiteral("重置密码确认"),
+            QStringLiteral("确认重置「%1」的登录密码？").arg(worker->name),
+            QStringLiteral("确认重置"), true)) {
+        return;
+    }
     const auto result = workerService.changeWorkerPassword(session, worker->id, password);
     showResult(result);
     if (!result.ok) return;

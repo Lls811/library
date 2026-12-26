@@ -88,6 +88,7 @@ private slots:
     void loanQueriesAreScopedToReaderAndRejectWrongRoles();
     void dashboardSnapshotIsComputedInApplicationLayer();
     void notificationsApplyVisibilityAndDueDateRules();
+    void dueReminderPublishingIsRestrictedToLibrarian();
 };
 
 void ApplicationQualityTest::writesRequireAuthenticatedAuthorizedActor()
@@ -363,6 +364,54 @@ void ApplicationQualityTest::notificationsApplyVisibilityAndDueDateRules()
     QVERIFY(adminSnapshot.overdueLoans.isEmpty());
     QVERIFY(adminSnapshot.dueSoonLoans.isEmpty());
     QCOMPARE(adminSnapshot.totalCount(), 2);
+}
+
+void ApplicationQualityTest::dueReminderPublishingIsRestrictedToLibrarian()
+{
+    InMemoryStore store;
+    AuthApplicationService auth(store);
+    NoticeApplicationService notices(store, auth);
+    NotificationApplicationService notifications(store, store, store);
+    const Session librarian = makeSession(WorkerRole::Librarian, 10001);
+
+    const QDate today = QDate::currentDate();
+    store.books.append(makeBook(10, QStringLiteral("逾期书"), QStringLiteral("CS"), 1, 0));
+    store.books.append(makeBook(11, QStringLiteral("临期书"), QStringLiteral("CS"), 1, 0));
+    store.loans.append({1, 10, today.addDays(-20), today.addDays(-2), {}, false, 0});
+    store.loans.append({1, 11, today.addDays(-20), today.addDays(3), {}, false, 0});
+
+    NotificationSnapshot snapshot;
+    QVERIFY(notifications.load(librarian, snapshot).ok);
+    QCOMPARE(snapshot.overdueLoans.size(), 1);
+    QCOMPARE(snapshot.dueSoonLoans.size(), 1);
+
+    // 只有馆员可发送；读者与管理员均被拒绝且不落库。
+    int count = -1;
+    QCOMPARE(notices.sendDueReminder(makeSession(WorkerRole::Reader, 1),
+                                     snapshot.dueSoonLoans, snapshot.overdueLoans,
+                                     count).code, ErrorCode::Forbidden);
+    QCOMPARE(count, 0);
+    QCOMPARE(notices.sendDueReminder(makeSession(WorkerRole::Administrator, 10000),
+                                     snapshot.dueSoonLoans, snapshot.overdueLoans,
+                                     count).code, ErrorCode::Forbidden);
+    QVERIFY(store.notices.isEmpty());
+
+    const auto empty = notices.sendDueReminder(librarian, {}, {}, count);
+    QVERIFY(empty.ok);
+    QCOMPARE(count, 0);
+    QVERIFY(store.notices.isEmpty()); // 无到期借阅时不发空公告
+
+    const auto sent = notices.sendDueReminder(librarian, snapshot.dueSoonLoans,
+                                              snapshot.overdueLoans, count);
+    QVERIFY2(sent.ok, qPrintable(sent.message));
+    QCOMPARE(count, 2);
+    QCOMPARE(store.notices.size(), 1);
+    QVERIFY(store.notices.first().published);
+    QVERIFY(store.notices.first().title.contains(QStringLiteral("到期提醒")));
+    QVERIFY(store.notices.first().content.contains(QStringLiteral("逾期书")));
+    QVERIFY(store.notices.first().content.contains(QStringLiteral("临期书")));
+    QVERIFY(notifications.load(librarian, snapshot).ok);
+    QCOMPARE(snapshot.publishedNotices.size(), 1); // 读者通知中心能看到新提醒
 }
 
 QTEST_GUILESS_MAIN(ApplicationQualityTest)

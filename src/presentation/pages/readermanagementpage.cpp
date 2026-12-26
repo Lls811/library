@@ -2,6 +2,7 @@
 
 #include "application/UserApplicationService.h"
 #include "presentation/widgets/mainwindow_ui.h"
+#include "presentation/widgets/tablekit.h"
 
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -11,13 +12,14 @@
 #include <QPushButton>
 #include <QTableWidget>
 #include <QVBoxLayout>
-#include <algorithm>
 
 ReaderManagementPage::ReaderManagementPage(
     Library::Application::UserApplicationService &service, QWidget *parent)
     : QWidget(parent), userService(service)
 {
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(14);
     auto *title = new QLabel(QStringLiteral("读者管理"));
     title->setObjectName(QStringLiteral("pageTitle"));
     layout->addWidget(title);
@@ -45,11 +47,11 @@ ReaderManagementPage::ReaderManagementPage(
     usernameEdit->setPlaceholderText(QStringLiteral("登录账号"));
     passwordEdit->setPlaceholderText(QStringLiteral("初始密码"));
 
-    auto *add = MainWindowUi::createButton(QStringLiteral("新增"));
+    auto *add = MainWindowUi::createButton(QStringLiteral("新增"), QStringLiteral("primary"));
     auto *edit = MainWindowUi::createButton(QStringLiteral("编辑"));
     auto *enabled = MainWindowUi::createButton(QStringLiteral("启用/停用"));
     auto *blacklist = MainWindowUi::createButton(QStringLiteral("黑名单"));
-    auto *changePassword = MainWindowUi::createButton(QStringLiteral("修改密码"));
+    auto *changePassword = MainWindowUi::createButton(QStringLiteral("修改密码"), QStringLiteral("danger"));
     form->addWidget(nameEdit, 0, 0);
     form->addWidget(typeEdit, 0, 1);
     form->addWidget(phoneEdit, 0, 2);
@@ -75,7 +77,15 @@ ReaderManagementPage::ReaderManagementPage(
          QStringLiteral("电话"), QStringLiteral("账号"), QStringLiteral("状态"),
          QStringLiteral("黑名单"), QStringLiteral("最后登录")});
     table->setObjectName(QStringLiteral("readerTable"));
-    layout->addWidget(table);
+    layout->addWidget(table, 1);
+    Library::Presentation::TableKit::attachPager(
+        layout, table, 20,
+        QStringLiteral("没有符合条件的读者，试试调整搜索关键词。"));
+
+    statusLabel = new QLabel;
+    statusLabel->setObjectName(QStringLiteral("uiNoticeBar"));
+    statusLabel->hide();
+    layout->addWidget(statusLabel);
 
     connect(search, &QLineEdit::textChanged, this, &ReaderManagementPage::refresh);
     connect(add, &QPushButton::clicked, this, &ReaderManagementPage::addReader);
@@ -118,9 +128,12 @@ void ReaderManagementPage::refresh()
     table->setRowCount(0);
     const auto readers = userService.allReaders(search->text().trimmed());
     if (!readers.ok) {
+        Library::Presentation::TableKit::notice(statusLabel, QStringLiteral("err"),
+            readers.message + QStringLiteral("  ·  修改搜索关键词可重试"));
         emit errorOccurred(readers.message);
         return;
     }
+    Library::Presentation::TableKit::notice(statusLabel, QStringLiteral("info"), QString());
     for (const auto &reader : readers.items) {
         const int row = table->rowCount();
         table->insertRow(row);
@@ -132,7 +145,18 @@ void ReaderManagementPage::refresh()
                 ? reader.lastLogin.toString(QStringLiteral("yyyy-MM-dd HH:mm"))
                 : QStringLiteral("从未登录")
         });
+        Library::Presentation::TableKit::setBadge(
+            table, row, 5,
+            reader.enabled ? Library::Presentation::StatusBadge::Tone::Ok
+                           : Library::Presentation::StatusBadge::Tone::Gray,
+            reader.enabled ? QStringLiteral("启用") : QStringLiteral("停用"));
+        Library::Presentation::TableKit::setBadge(
+            table, row, 6,
+            reader.blacklisted ? Library::Presentation::StatusBadge::Tone::Err
+                               : Library::Presentation::StatusBadge::Tone::Gray,
+            reader.blacklisted ? QStringLiteral("是") : QStringLiteral("否"));
     }
+    Library::Presentation::TableKit::sync(table);
 }
 
 void ReaderManagementPage::addReader()

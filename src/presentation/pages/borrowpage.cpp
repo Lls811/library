@@ -1,9 +1,15 @@
 #include "presentation/pages/borrowpage.h"
 
+#include "presentation/widgets/confirmdialog.h"
+#include "presentation/widgets/statcard.h"
+#include "presentation/widgets/tablekit.h"
+#include "presentation/style/styletokens.h"
+
 #include <QAbstractItemView>
 #include <QBrush>
 #include <QColor>
 #include <QComboBox>
+#include <QCursor>
 #include <QDate>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -24,14 +30,15 @@
 namespace Library::Presentation {
 namespace {
 
-QPushButton *makeButton(const QString &text)
+QPushButton *makeButton(const QString &text, const QString &kind = {})
 {
     auto *button = new QPushButton(text);
-    button->setMinimumHeight(32);
+    button->setCursor(Qt::PointingHandCursor);
+    if (!kind.isEmpty()) button->setProperty("kind", kind);
     return button;
 }
 
-QTableWidget *makeTable(const QStringList &headers)
+QTableWidget *makeTable(const QStringList &headers, bool sortable = false)
 {
     auto *table = new QTableWidget;
     table->setColumnCount(static_cast<int>(headers.size()));
@@ -42,6 +49,8 @@ QTableWidget *makeTable(const QStringList &headers)
     table->setAlternatingRowColors(true);
     table->horizontalHeader()->setStretchLastSection(true);
     table->verticalHeader()->setVisible(false);
+    // 这些表格的状态列是 cellWidget，禁止表头排序以免徽标与行数据错位。
+    TableKit::apply(table, sortable);
     return table;
 }
 
@@ -72,14 +81,15 @@ BorrowPage::BorrowPage(Application::LoanApplicationService &service, QWidget *pa
 void BorrowPage::buildUi()
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(18, 16, 18, 16);
-    root->setSpacing(12);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(14);
 
     pageTitle = new QLabel(QStringLiteral("我的图书馆"));
     pageTitle->setObjectName(QStringLiteral("pageTitle"));
-    pageSubtitle = new QLabel(
-        QStringLiteral("管理当前借阅、预约，并查看已归还图书的阅读历史。"));
-    pageSubtitle->setStyleSheet(QStringLiteral("color:#6B7778;"));
+    pageSubtitle = new QLabel;
+    // 页标题下方不再放「办理借阅、归还…」这类说明小字（读者端与馆员端都不显示）。
+    pageSubtitle->setObjectName(QStringLiteral("pageSubtitle"));
+    pageSubtitle->hide();
     root->addWidget(pageTitle);
     root->addWidget(pageSubtitle);
 
@@ -100,19 +110,13 @@ void BorrowPage::buildUi()
         QStringLiteral("myLibraryAvailable")
     };
     for (int column = 0; column < summaryCaptions.size(); ++column) {
-        auto *card = new QFrame;
-        card->setObjectName(QStringLiteral("myLibrarySummaryCard"));
-        card->setStyleSheet(QStringLiteral(
-            "QFrame#myLibrarySummaryCard{background:white;border:1px solid #DDE6E9;"
-            "border-radius:10px;}"));
-        auto *cardLayout = new QVBoxLayout(card);
-        cardLayout->setContentsMargins(12, 10, 12, 10);
-        cardLayout->addWidget(new QLabel(summaryCaptions.at(column)));
-        readerSummaryValues[column] = new QLabel(QStringLiteral("0"));
-        readerSummaryValues[column]->setObjectName(valueNames.at(column));
-        readerSummaryValues[column]->setStyleSheet(
-            QStringLiteral("font-size:22px;font-weight:700;color:#176F82;"));
-        cardLayout->addWidget(readerSummaryValues[column]);
+        auto *card = new StatCard;
+        card->setMinimumHeight(88);
+        card->setCaption(summaryCaptions.at(column));
+        card->setValueObjectName(valueNames.at(column));
+        // 读者端概览卡片只保留「标题 + 数值」，不使用单字图标块与下方说明小字。
+        if (column == 2) card->setTone(StatCard::Tone::Alert);
+        readerSummaryValues[column] = card->findChild<QLabel *>(valueNames.at(column));
         summaryGrid->addWidget(card, 0, column);
     }
     root->addWidget(readerSummaryPanel);
@@ -126,7 +130,11 @@ void BorrowPage::buildUi()
     auto *loanLayout = new QVBoxLayout(loanTab);
     loanLayout->setSpacing(10);
 
-    auto *filterRow = new QHBoxLayout;
+    // 馆员端筛选行：仅保留关键词/状态/刷新/清除筛选，不含任何代办借还控件。
+    filterRowWidget = new QWidget;
+    filterRowWidget->setObjectName(QStringLiteral("loanFilterRow"));
+    auto *filterRow = new QHBoxLayout(filterRowWidget);
+    filterRow->setContentsMargins(0, 0, 0, 0);
     searchEdit = new QLineEdit;
     searchEdit->setObjectName(QStringLiteral("searchEdit"));
     searchEdit->setPlaceholderText("按读者姓名/编号、书名/编号搜索");
@@ -138,15 +146,20 @@ void BorrowPage::buildUi()
     statusFilter->addItem(QStringLiteral("已逾期"), 2);
     statusFilter->addItem(QStringLiteral("已归还"), 3);
     statusFilter->addItem(QStringLiteral("即将到期（7 天内）"), 4);
-    auto *refreshButton = makeButton(QStringLiteral("刷新"));
+    statusFilter->addItem(QStringLiteral("当前借阅"), Application::BorrowQuery::CurrentLoans);
+    auto *refreshButton = makeButton(QStringLiteral("刷新"), QStringLiteral("ghost"));
     auto *clearFiltersButton = makeButton(QStringLiteral("清除筛选"));
     clearFiltersButton->setObjectName(QStringLiteral("clearLoanFilters"));
+    clearFiltersButton->setProperty("kind", QStringLiteral("ghost"));
     filterRow->addWidget(searchEdit, 1);
     filterRow->addWidget(statusFilter);
     filterRow->addWidget(refreshButton);
     filterRow->addWidget(clearFiltersButton);
 
-    auto *borrowRow = new QHBoxLayout;
+    borrowControlsRow = new QWidget;
+    borrowControlsRow->setObjectName(QStringLiteral("borrowControlsRow"));
+    auto *borrowRow = new QHBoxLayout(borrowControlsRow);
+    borrowRow->setContentsMargins(0, 0, 0, 0);
     readerSelectorLabel = new QLabel(QStringLiteral("选择读者"));
     readerCombo = new QComboBox;
     readerCombo->setObjectName(QStringLiteral("readerCombo"));
@@ -161,36 +174,65 @@ void BorrowPage::buildUi()
     bookCombo->setInsertPolicy(QComboBox::NoInsert);
     borrowButton = makeButton(QStringLiteral("办理借阅"));
     borrowButton->setObjectName(QStringLiteral("primaryButton"));
+    borrowButton->setProperty("kind", QStringLiteral("primary"));
     borrowRow->addWidget(readerSelectorLabel);
     borrowRow->addWidget(readerCombo, 1);
     borrowRow->addWidget(bookSelectorLabel);
     borrowRow->addWidget(bookCombo, 2);
     borrowRow->addWidget(borrowButton);
 
-    auto *selectedActions = new QHBoxLayout;
-    selectedActions->addWidget(new QLabel(QStringLiteral("所选借阅记录：")));
-    returnButton = makeButton(QStringLiteral("归还所选记录"));
+    // 主操作条：读者端是归还/续借，馆员端只发送图书借阅到期提醒。
+    loanActionBar = new QFrame;
+    loanActionBar->setObjectName(QStringLiteral("loanActionBar"));
+    loanActionBar->setAttribute(Qt::WA_StyledBackground, true);
+    auto *selectedActions = new QHBoxLayout(loanActionBar);
+    selectedActions->setContentsMargins(12, 8, 12, 8);
+    selectedActions->setSpacing(10);
+    loanActionTitle = new QLabel(QStringLiteral("借阅操作"));
+    loanActionTitle->setObjectName(QStringLiteral("uiSectionTitle"));
+    loanActionTitle->setStyleSheet(QStringLiteral("font-size:14px;"));
+    loanActionHint = new QLabel(QStringLiteral("选中一条借阅记录后可归还或续借"));
+    loanActionHint->setObjectName(QStringLiteral("uiMuted"));
+    loanActionHint->hide();
+    returnButton = makeButton(QStringLiteral("归还所选记录"), QStringLiteral("primary"));
     returnButton->setObjectName(QStringLiteral("returnButton"));
-    renewButton = makeButton(QStringLiteral("续借所选记录"));
+    returnButton->setMinimumHeight(38);
+    returnButton->setMinimumWidth(150);
+    returnButton->setToolTip(QStringLiteral("归还当前选中的借阅记录"));
+    renewButton = makeButton(QStringLiteral("续借所选记录"), QStringLiteral("secondary"));
+    renewButton->setObjectName(QStringLiteral("renewButton"));
+    renewButton->setMinimumHeight(38);
+    renewButton->setMinimumWidth(150);
+    remindButton = makeButton(QStringLiteral("发送图书借阅到期提醒"), QStringLiteral("primary"));
+    remindButton->setObjectName(QStringLiteral("remindButton"));
+    remindButton->setMinimumHeight(38);
+    remindButton->setMinimumWidth(210);
+    remindButton->setToolTip(
+        QStringLiteral("汇总 7 天内到期与已逾期的借阅，向读者发布到期提醒"));
+    selectedActions->addWidget(loanActionTitle);
+    selectedActions->addWidget(loanActionHint);
+    selectedActions->addStretch();
+    selectedActions->addWidget(remindButton);
     selectedActions->addWidget(returnButton);
     selectedActions->addWidget(renewButton);
-    selectedActions->addStretch();
-    borrowRow->addWidget(returnButton);
-    borrowRow->addWidget(renewButton);
 
     loanTable = makeTable({QStringLiteral("读者"), QStringLiteral("图书"),
                            QStringLiteral("借书日期"), QStringLiteral("应还日期"),
                            QStringLiteral("续借"), QStringLiteral("状态"),
                            QStringLiteral("罚金")});
     loanTable->setObjectName(QStringLiteral("loanTable"));
+    // 状态列含「已逾期 N 天」等较长徽标，留足宽度避免被挤压重叠。
+    loanTable->setColumnWidth(5, 150);
     summaryLabel = new QLabel;
     summaryLabel->setObjectName(QStringLiteral("loanSummary"));
 
-    loanLayout->addLayout(filterRow);
-    loanLayout->addLayout(borrowRow);
-    loanLayout->addLayout(selectedActions);
+    loanLayout->addWidget(filterRowWidget);
+    loanLayout->addWidget(borrowControlsRow);
+    loanLayout->addWidget(loanActionBar);
     loanLayout->addWidget(loanTable, 1);
     loanLayout->addWidget(summaryLabel);
+    TableKit::attachPager(loanLayout, loanTable, 20,
+                          QStringLiteral("没有符合条件的借阅记录，试试清除筛选条件。"));
     tabs->addTab(loanTab, QStringLiteral("借阅记录"));
 
     // ---------- 预约队列 ----------
@@ -222,10 +264,13 @@ void BorrowPage::buildUi()
                                   QStringLiteral("图书"), QStringLiteral("预约日期"),
                                   QStringLiteral("状态"), QStringLiteral("到书日期")});
     reservationTable->setObjectName(QStringLiteral("reservationTable"));
+    reservationTable->setColumnWidth(4, 170);
 
     reservationLayout->addLayout(reserveRow);
     reservationLayout->addWidget(reservationHint);
     reservationLayout->addWidget(reservationTable, 1);
+    TableKit::attachPager(reservationLayout, reservationTable, 20,
+                          QStringLiteral("预约队列为空，可在上方为读者办理预约。"));
     tabs->addTab(reservationTab, QStringLiteral("预约队列"));
 
     auto *historyTab = new QWidget;
@@ -238,6 +283,8 @@ void BorrowPage::buildUi()
     historySummary->setObjectName(QStringLiteral("readingHistorySummary"));
     historyLayout->addWidget(historyTable, 1);
     historyLayout->addWidget(historySummary);
+    TableKit::attachPager(historyLayout, historyTable, 20,
+                          QStringLiteral("还没有已归还的图书，归还后会出现在这里。"));
     tabs->addTab(historyTab, QStringLiteral("阅读历史"));
 
     connect(refreshButton, &QPushButton::clicked, this, &BorrowPage::refresh);
@@ -249,6 +296,7 @@ void BorrowPage::buildUi()
     connect(statusFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &BorrowPage::refreshLoanTable);
     connect(borrowButton, &QPushButton::clicked, this, &BorrowPage::borrowSelected);
+    connect(remindButton, &QPushButton::clicked, this, &BorrowPage::reminderRequested);
     connect(returnButton, &QPushButton::clicked, this, &BorrowPage::returnSelected);
     connect(renewButton, &QPushButton::clicked, this, &BorrowPage::renewSelected);
     connect(reserveButton, &QPushButton::clicked, this, &BorrowPage::reserveSelected);
@@ -267,20 +315,44 @@ void BorrowPage::setSession(const Library::Session &newSession)
 
 void BorrowPage::applySession()
 {
-    // 读者视图：隐藏“替谁办理”的下拉框，所有操作默认针对本人。
+    // 读者视图：只展示本人借阅记录并提供归还/续借。
+    // 馆员视图：只展示借阅记录、筛选与到期提醒，不代办借还续借、不展示借阅历史。
     const bool reader = readerMode();
     pageTitle->setText(reader ? QStringLiteral("我的图书馆")
                               : QStringLiteral("借阅管理"));
-    pageSubtitle->setText(reader
-        ? QStringLiteral("查看个人借阅状态、管理预约，并回顾已归还图书。")
-        : QStringLiteral("办理借阅、归还、续借和预约，并查询读者借阅历史。"));
+    // 页标题下方不再有「办理借阅、归还…」这类说明小字。
+    pageSubtitle->hide();
+    filterRowWidget->setVisible(!reader);
+    // 「选择读者 / 选择图书 / 办理借阅」整行对两端都不再提供。
+    borrowControlsRow->hide();
+    readerSelectorLabel->hide();
+    readerCombo->hide();
+    bookSelectorLabel->hide();
+    bookCombo->hide();
+    borrowButton->hide();
+
+    loanActionTitle->setText(reader ? QStringLiteral("借阅操作")
+                                    : QStringLiteral("借阅提醒"));
+    loanActionHint->hide();
+    returnButton->setVisible(reader);
+    renewButton->setVisible(reader);
+    remindButton->setVisible(!reader);
+    summaryLabel->setVisible(!reader);
     readerSummaryPanel->setVisible(reader);
+    // 我的借阅固定为「当前借阅」视图：只展示尚未归还的记录（含逾期）。
+    const int currentLoansIndex = statusFilter->findData(
+        static_cast<int>(Application::BorrowQuery::CurrentLoans));
+    if (reader && currentLoansIndex >= 0
+        && statusFilter->currentIndex() != currentLoansIndex) {
+        statusFilter->setCurrentIndex(currentLoansIndex);
+    } else if (!reader && statusFilter->currentIndex() != 0) {
+        statusFilter->setCurrentIndex(0);
+    }
     tabs->setTabText(0, reader ? QStringLiteral("我的借阅")
                                : QStringLiteral("借阅记录"));
-    tabs->setTabText(2, reader ? QStringLiteral("阅读历史")
-                               : QStringLiteral("借阅历史"));
-    readerSelectorLabel->setVisible(!reader);
-    readerCombo->setVisible(!reader);
+    tabs->setTabText(2, QStringLiteral("阅读历史"));
+    // 馆员端取消「借阅历史」栏；读者端保留「阅读历史」。
+    tabs->setTabVisible(2, reader);
     reserveReaderSelectorLabel->setVisible(!reader);
     reserveReaderCombo->setVisible(!reader);
     searchEdit->setPlaceholderText(reader ? QStringLiteral("在本人借阅记录中搜索书名")
@@ -290,11 +362,19 @@ void BorrowPage::applySession()
 
 void BorrowPage::refresh()
 {
-    populateLoanEditors();
+    // 馆员端没有「选择读者 / 选择图书」，无需再为隐藏的下拉框查询数据。
+    if (readerMode()) populateLoanEditors();
     populateReservationEditors();
     refreshLoanTable();
     refreshReservationTable();
-    refreshHistoryTable();
+    // 馆员端没有借阅历史栏，不再查询/维护已归还记录表。
+    if (readerMode()) {
+        refreshHistoryTable();
+    } else {
+        historyTable->setRowCount(0);
+        historySummary->clear();
+        TableKit::sync(historyTable);
+    }
     updateReaderSummary();
     updateActionState();
 }
@@ -304,6 +384,21 @@ void BorrowPage::showLoans(int status)
     tabs->setCurrentIndex(0);
     const int filterIndex = statusFilter->findData(status);
     statusFilter->setCurrentIndex(filterIndex >= 0 ? filterIndex : 0);
+}
+
+void BorrowPage::resetLoanFilters()
+{
+    // 事务成功后强制回到默认视图：否则残留的「已逾期/即将到期/关键词」筛选
+    // 会让刚借到的书看起来「没有更新」，归还的书也仍停留在错误的列表里。
+    const int target = readerMode()
+        ? statusFilter->findData(static_cast<int>(Application::BorrowQuery::CurrentLoans))
+        : 0;
+    if (target >= 0 && statusFilter->currentIndex() != target) {
+        statusFilter->setCurrentIndex(target);
+    }
+    if (!searchEdit->text().isEmpty()) {
+        searchEdit->clear();
+    }
 }
 
 void BorrowPage::populateLoanEditors()
@@ -411,7 +506,8 @@ void BorrowPage::refreshLoanTable()
     if (!result.ok) {
         loanRows.clear();
         loanTable->setRowCount(0);
-        summaryLabel->setText(result.message);
+        TableKit::sync(loanTable);
+        summaryLabel->setText(result.message + QStringLiteral("  ·  点「刷新」重试"));
         emit statusMessage(result.message);
         updateActionState();
         return;
@@ -428,12 +524,13 @@ void BorrowPage::refreshLoanTable()
         loanTable->setItem(row, 3, new QTableWidgetItem(
             view.loan.dueDate.toString(QStringLiteral("yyyy-MM-dd"))));
         loanTable->setItem(row, 4, new QTableWidgetItem(QString::number(view.loan.renewCount)));
-        auto *statusItem = new QTableWidgetItem(view.statusText());
-        if (view.overdue) {
-            statusItem->setForeground(QBrush(QColor(QStringLiteral("#B23B3B"))));
-        }
-        loanTable->setItem(row, 5, statusItem);
+        TableKit::setBadge(loanTable, row, 5,
+            view.overdue ? StatusBadge::Tone::Err
+                         : (view.loan.returnDate.isValid() ? StatusBadge::Tone::Ok
+                                                          : StatusBadge::Tone::Info),
+            view.statusText());
         loanTable->setItem(row, 6, new QTableWidgetItem(view.fineText()));
+        TableKit::setRowKey(loanTable, row, row);
     }
 
     const int filterId = readerMode() ? currentReaderId() : 0;
@@ -457,6 +554,7 @@ void BorrowPage::refreshLoanTable()
     if (count > 0 && loanTable->currentRow() < 0) {
         loanTable->selectRow(0);
     }
+    TableKit::sync(loanTable);
     updateActionState();
 }
 
@@ -467,6 +565,7 @@ void BorrowPage::refreshReservationTable()
     if (!reservationResult.ok) {
         reservationRows.clear();
         reservationTable->setRowCount(0);
+        TableKit::sync(reservationTable);
         reservationHint->setText(reservationResult.message);
         emit statusMessage(reservationResult.message);
         updateActionState();
@@ -485,25 +584,25 @@ void BorrowPage::refreshReservationTable()
         reservationTable->setItem(row, 3, new QTableWidgetItem(
             reservation.createdDate.toString(QStringLiteral("yyyy-MM-dd"))));
         const auto text = stateText(reservation.state);
-        auto *stateItem = new QTableWidgetItem(
+        TableKit::setBadge(reservationTable, row, 4,
+            reservation.state == ReservationState::Ready ? StatusBadge::Tone::Warn
+                : (reservation.state == ReservationState::Waiting
+                       ? StatusBadge::Tone::Info : StatusBadge::Tone::Gray),
             reservation.state == ReservationState::Waiting
                 ? QStringLiteral("%1（第 %2 位）")
-                      .arg(text)
-                      .arg(service.queuePosition(reservation.bookId, reservation.id))
+                      .arg(text).arg(service.queuePosition(reservation.bookId, reservation.id))
                 : text);
-        if (reservation.state == ReservationState::Ready) {
-            stateItem->setForeground(QBrush(QColor(QStringLiteral("#1F6B4A"))));
-        }
-        reservationTable->setItem(row, 4, stateItem);
         reservationTable->setItem(row, 5, new QTableWidgetItem(
             reservation.readyDate.isValid()
                 ? reservation.readyDate.toString(QStringLiteral("yyyy-MM-dd"))
                 : QStringLiteral("—")));
+        TableKit::setRowKey(reservationTable, row, row);
     }
 
     if (count > 0 && reservationTable->currentRow() < 0) {
         reservationTable->selectRow(0);
     }
+    TableKit::sync(reservationTable);
     updateActionState();
 }
 
@@ -515,6 +614,7 @@ void BorrowPage::refreshHistoryTable()
     const auto historyResult = service.searchLoans(session, query);
     if (!historyResult.ok) {
         historyTable->setRowCount(0);
+        TableKit::sync(historyTable);
         historySummary->setText(historyResult.message);
         emit statusMessage(historyResult.message);
         return;
@@ -547,6 +647,7 @@ void BorrowPage::refreshHistoryTable()
     historySummary->setText(history.isEmpty()
         ? QStringLiteral("暂无已归还图书。")
         : QStringLiteral("共 %1 条已归还借阅记录").arg(history.size()));
+    TableKit::sync(historyTable);
 }
 
 void BorrowPage::updateReaderSummary()
@@ -573,20 +674,23 @@ void BorrowPage::updateReaderSummary()
 bool BorrowPage::selectedLoan(Loan &loan) const
 {
     const int row = loanTable->currentRow();
-    if (row < 0 || row >= static_cast<int>(loanRows.size())) {
+    // 用行键定位领域数据，行序被排序或分页改变后仍能命中正确记录。
+    const int key = TableKit::rowKey(loanTable, row);
+    if (key < 0 || key >= static_cast<int>(loanRows.size())) {
         return false;
     }
-    loan = loanRows.at(row).loan;
+    loan = loanRows.at(key).loan;
     return true;
 }
 
 bool BorrowPage::selectedReservation(Reservation &reservation) const
 {
     const int row = reservationTable->currentRow();
-    if (row < 0 || row >= static_cast<int>(reservationRows.size())) {
+    const int key = TableKit::rowKey(reservationTable, row);
+    if (key < 0 || key >= static_cast<int>(reservationRows.size())) {
         return false;
     }
-    reservation = reservationRows.at(row);
+    reservation = reservationRows.at(key);
     return true;
 }
 
@@ -598,8 +702,7 @@ void BorrowPage::updateActionState()
     returnButton->setEnabled(active);
     renewButton->setEnabled(active);
 
-    const bool hasReader = readerMode() ? currentReaderId() > 0 : readerCombo->count() > 0;
-    borrowButton->setEnabled(hasReader && bookCombo->count() > 0);
+    borrowButton->setEnabled(readerMode() && currentReaderId() > 0 && bookCombo->count() > 0);
 
     Reservation reservation;
     const bool hasReservation = selectedReservation(reservation);
@@ -629,6 +732,7 @@ OperationResult BorrowPage::borrow(int readerId, int bookId)
     emit statusMessage(result.message);
     emit loansChanged();
     emit reservationsChanged();
+    resetLoanFilters();
     refresh();
     return result;
 }
@@ -649,7 +753,8 @@ OperationResult BorrowPage::reserve(int readerId, int bookId)
 
 void BorrowPage::borrowSelected()
 {
-    const int readerId = readerMode() ? currentReaderId() : readerCombo->currentData().toInt();
+    if (!readerMode()) return; // 馆员端不代办借阅
+    const int readerId = currentReaderId();
     const int bookId = bookCombo->currentData().toInt();
     if (readerId <= 0) {
         emit statusMessage(QStringLiteral("请先选择读者。"));
@@ -666,11 +771,24 @@ void BorrowPage::borrowSelected()
     }
 }
 
+void BorrowPage::setRequireReturnConfirmation(bool enabled)
+{
+    requireReturnConfirmation = enabled;
+}
+
 void BorrowPage::returnSelected()
 {
+    if (!readerMode()) return; // 馆员端不代办归还
     Loan loan;
     if (!selectedLoan(loan)) {
         emit statusMessage(QStringLiteral("请先选择一条借阅记录。"));
+        return;
+    }
+    if (requireReturnConfirmation
+        && !ConfirmDialog::ask(this, QStringLiteral("归还确认"),
+                               QStringLiteral("确认将《%1》标记为已归还？此操作不可撤销。")
+                                   .arg(service.bookLabel(loan.bookId)),
+                               QStringLiteral("确认归还"), true)) {
         return;
     }
 
@@ -683,11 +801,13 @@ void BorrowPage::returnSelected()
                         service.readerLabel(loan.readerId) + " -> " + service.bookLabel(loan.bookId));
     emit loansChanged();
     emit reservationsChanged();
+    resetLoanFilters();
     refresh();
 }
 
 void BorrowPage::renewSelected()
 {
+    if (!readerMode()) return; // 馆员端不代办续借
     Loan loan;
     if (!selectedLoan(loan)) {
         emit statusMessage(QStringLiteral("请先选择一条借阅记录。"));
@@ -702,6 +822,7 @@ void BorrowPage::renewSelected()
     emit auditRequested(QStringLiteral("续借"),
                         service.readerLabel(loan.readerId) + " -> " + service.bookLabel(loan.bookId));
     emit loansChanged();
+    resetLoanFilters();
     refresh();
 }
 

@@ -1,6 +1,8 @@
+#include "presentation/style/styletokens.h"
 #include "presentation/pages/bookspage.h"
 
 #include <QComboBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -23,9 +25,9 @@ QIcon bookIcon(const Book &book, const QSize &size)
     }
     if (cover.isNull()) {
         cover = QPixmap(size);
-        cover.fill(QColor("#E9E4D9"));
+        cover.fill(Library::Presentation::Tokens::Soft);
         QPainter painter(&cover);
-        painter.setPen(QColor("#647278"));
+        painter.setPen(Library::Presentation::Tokens::Heading);
         painter.drawText(cover.rect().adjusted(8, 8, -8, -8), Qt::AlignCenter,
                          QStringLiteral("暂无封面"));
     }
@@ -40,13 +42,17 @@ BooksPage::BooksPage(const QList<Book> &initialBooks, QWidget *parent)
     : QWidget(parent), books(initialBooks)
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(24, 20, 24, 20);
-    root->setSpacing(12);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(14);
 
     auto *title = new QLabel(QStringLiteral("图书目录"));
     title->setObjectName(QStringLiteral("pageTitle"));
     root->addWidget(title);
 
+    auto *filterCard = new QFrame;
+    filterCard->setObjectName(QStringLiteral("uiCard"));
+    auto *filterCardLayout = new QHBoxLayout(filterCard);
+    filterCardLayout->setContentsMargins(16, 14, 16, 14);
     auto *filters = new QHBoxLayout;
     searchEdit = new QLineEdit;
     searchEdit->setClearButtonEnabled(true);
@@ -59,12 +65,14 @@ BooksPage::BooksPage(const QList<Book> &initialBooks, QWidget *parent)
     availabilityFilter->addItem(QStringLiteral("全部库存"), 0);
     availabilityFilter->addItem(QStringLiteral("当前可借"), 1);
     availabilityFilter->addItem(QStringLiteral("暂不可借"), 2);
-    auto *viewButton = new QPushButton(QStringLiteral("切换列表视图"));
+    auto *viewButton = new QPushButton(QStringLiteral("列表视图"));
+    viewButton->setObjectName(QStringLiteral("uiChip"));
     filters->addWidget(searchEdit, 1);
     filters->addWidget(categoryFilter);
     filters->addWidget(availabilityFilter);
     filters->addWidget(viewButton);
-    root->addLayout(filters);
+    filterCardLayout->addLayout(filters);
+    root->addWidget(filterCard);
 
     resultSummary = new QLabel;
     resultSummary->setObjectName(QStringLiteral("resultSummary"));
@@ -103,6 +111,8 @@ BooksPage::BooksPage(const QList<Book> &initialBooks, QWidget *parent)
         listMode = !listMode;
         viewButton->setText(listMode ? QStringLiteral("封面视图")
                                      : QStringLiteral("列表视图"));
+        viewButton->setProperty("active", listMode ? QStringLiteral("true")
+                                                  : QStringLiteral("false"));
         refresh();
     });
     connect(bookList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {

@@ -10,6 +10,8 @@ class QPushButton;
 
 namespace Library::Presentation {
 
+class StatusBadge;
+
 class BookDetailPage final : public QWidget
 {
     Q_OBJECT
@@ -41,6 +43,7 @@ private:
     QPushButton *authorBooksButton = nullptr;
     QPushButton *publisherBooksButton = nullptr;
     QLabel *breadcrumbLabel = nullptr;
+    StatusBadge *availabilityBadge = nullptr;
     QString returnCategoryValue;
     QString authorSearchKeyword;
     QString publisherSearchKeyword;

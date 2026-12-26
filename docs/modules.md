@@ -37,7 +37,7 @@
 
 ### 3.2 查询、筛选与概览
 
-- `LoanApplicationService::borrowBook/returnBook/renewBook/reserveBook/cancelReservation` 都要求显式 `Session`；`canActForReader` 限制读者只能操作本人，只有馆员可代读者办理；管理员不再处理借阅/预约。
+- `LoanApplicationService::borrowBook/returnBook/renewBook/reserveBook/cancelReservation` 都要求显式 `Session`；`canActForReader` 限制读者只能操作本人（业务层仍允许馆员代读者办理，但桌面端馆员借阅管理页不再暴露代办入口）；管理员不再处理借阅/预约。
 - `searchLoans(session, BorrowQuery)` 返回 `QueryResult<LoanView>`；`status=4` 的七天内到期筛选在应用层完成，并强制读者范围。`currentLoans`、`reservations` 返回 `QueryResult`。
 - `overview(session, readerId)` 返回 `LoanOverview`：当前借阅数、七天内到期数、逾期数、可借册数；`BorrowPage` 只渲染结果。
 - 管理员不具备借阅业务权限（统计员角色已移除）；读者篡改 `readerId` 查询参数也会被强制限定为本人。
@@ -45,7 +45,7 @@
 
 ### 3.3 页面与测试
 
-- `BorrowPage` 在读者侧为“我的图书馆”，在馆员侧为“借阅管理”；包含借阅记录、预约队列、阅读/借阅历史页签；读者隐藏“替谁办理”下拉框并显示个人四格概览。管理员不进入借阅办理页面。
+- `BorrowPage` 在读者侧为“我的图书馆”（我的借阅 + 预约队列 + 阅读历史 + 个人四格概览），在馆员侧为“借阅管理”（借阅记录 + 预约队列）；馆员端不再有借阅历史页签、选择读者/选择图书与代办借还续借控件，改为「发送图书借阅到期提醒」按钮，由 `NoticeApplicationService::sendDueReminder` 汇总七天内到期/逾期借阅并发布公告。管理员不进入借阅办理页面。
 - 主要文件：`src/application/LoanApplicationService.*`、`src/infrastructure/repositories/MySqlLoanRepository.*`、`src/presentation/pages/borrowpage.*`。
 - 测试：`team2_circulation_test` 覆盖借还续借预约、库存/队列/规则、错误码与权限；`team2_borrow_page_test` 覆盖借阅视图、筛选、概览和成功/失败信号。
 

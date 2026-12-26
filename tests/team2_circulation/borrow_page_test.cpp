@@ -1,6 +1,9 @@
 #include <QtTest>
 
+#include <QBrush>
+#include <QColor>
 #include <QComboBox>
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -74,7 +77,9 @@ private slots:
 
         auto *readerCombo = page.findChild<QComboBox *>(QStringLiteral("readerCombo"));
         QVERIFY(readerCombo != nullptr);
-        QVERIFY(!readerCombo->isHidden());
+        // 馆员端也已取消「选择读者 / 选择图书」，两端都不再提供代办借阅。
+        QVERIFY(readerCombo->isHidden());
+        QVERIFY(page.findChild<QWidget *>(QStringLiteral("borrowControlsRow"))->isHidden());
 
         page.setSession(makeSession(Library::WorkerRole::Reader, 1));
 
@@ -239,6 +244,207 @@ private slots:
         QCOMPARE(spy.count(), 0);
         QCOMPARE(env.store.books.at(0).available, 2);
     }
+    void readerLibraryHidesDescriptionsBorrowControlsAndSmallText()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *subtitle = page.findChild<QLabel *>(QStringLiteral("pageSubtitle"));
+        auto *filters = page.findChild<QWidget *>(QStringLiteral("loanFilterRow"));
+        auto *controls = page.findChild<QWidget *>(QStringLiteral("borrowControlsRow"));
+        auto *summary = page.findChild<QLabel *>(QStringLiteral("loanSummary"));
+        QVERIFY(subtitle); QVERIFY(subtitle->isHidden());
+        QVERIFY(filters);  QVERIFY(filters->isHidden());
+        QVERIFY(controls); QVERIFY(controls->isHidden());
+        QVERIFY(summary);  QVERIFY(summary->isHidden());
+
+        auto *filter = page.findChild<QComboBox *>(QStringLiteral("statusFilter"));
+        QCOMPARE(filter->currentData().toInt(), int(Library::Application::BorrowQuery::CurrentLoans));
+        auto *returnButton = page.findChild<QPushButton *>(QStringLiteral("returnButton"));
+        QVERIFY(returnButton); QVERIFY(!returnButton->isHidden());
+
+        const auto icons = page.findChildren<QLabel *>(QStringLiteral("statIcon"));
+        const auto deltas = page.findChildren<QLabel *>(QStringLiteral("statDelta"));
+        QCOMPARE(icons.size(), 4);
+        QCOMPARE(deltas.size(), 4);
+        for (auto *label : icons) { QVERIFY(label->text().isEmpty()); QVERIFY(label->isHidden()); }
+        for (auto *label : deltas) { QVERIFY(label->text().isEmpty()); QVERIFY(label->isHidden()); }
+    }
+
+    void borrowedBookAppearsImmediatelyInMyLoansAndSummary()
+    {
+        PageEnv env;
+        env.store.books.append({1003, QStringLiteral("新编数据库系统"), QStringLiteral("作者"), QStringLiteral("计算机"), 2, 2});
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        auto *current = page.findChild<QLabel *>(QStringLiteral("myLibraryCurrentLoans"));
+        QCOMPARE(table->rowCount(), 1);
+        QCOMPARE(current->text(), QStringLiteral("1"));
+
+        const auto result = page.borrow(1, 1003);
+        QVERIFY2(result.ok, qPrintable(result.message));
+        QCOMPARE(table->rowCount(), 2);
+        bool found = false;
+        for (int row = 0; row < table->rowCount(); ++row) {
+            if (table->item(row, 1)->text().contains(QStringLiteral("1003"))) found = true;
+        }
+        QVERIFY(found);
+        QCOMPARE(current->text(), QStringLiteral("2"));
+    }
+
+    void returnedBookLeavesMyLoansAndAppearsInHistory()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *returnButton = page.findChild<QPushButton *>(QStringLiteral("returnButton"));
+        auto *loans = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        auto *history = page.findChild<QTableWidget *>(QStringLiteral("readingHistoryTable"));
+        auto *current = page.findChild<QLabel *>(QStringLiteral("myLibraryCurrentLoans"));
+        QCOMPARE(loans->rowCount(), 1);
+        QCOMPARE(history->rowCount(), 0);
+
+        returnButton->click();
+
+        QCOMPARE(loans->rowCount(), 0);
+        QCOMPARE(history->rowCount(), 1);
+        QVERIFY(history->item(0, 0)->text().contains(QStringLiteral("1001")));
+        QCOMPARE(history->item(0, 3)->text(), QStringLiteral("2026-03-10"));
+        QCOMPARE(current->text(), QStringLiteral("0"));
+    }
+
+    void stuckStatusFilterIsResetAfterSuccessfulBorrow()
+    {
+        PageEnv env;
+        env.store.books.append({1003, QStringLiteral("新编数据库系统"), QStringLiteral("作者"), QStringLiteral("计算机"), 2, 2});
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *filter = page.findChild<QComboBox *>(QStringLiteral("statusFilter"));
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        page.showLoans(4);
+        QCOMPARE(filter->currentData().toInt(), 4);
+        QCOMPARE(table->rowCount(), 0);
+
+        QVERIFY(page.borrow(1, 1003).ok);
+        QCOMPARE(filter->currentData().toInt(),
+                 int(Library::Application::BorrowQuery::CurrentLoans));
+        QCOMPARE(table->rowCount(), 2);
+    }
+
+    void sortingKeepsSelectedLoanMappingCorrect()
+    {
+        PageEnv env;
+        env.store.books.append({1003, QStringLiteral("B 书"), QStringLiteral("作者"), QStringLiteral("计算机"), 2, 2});
+        env.store.books.append({1004, QStringLiteral("A 书"), QStringLiteral("作者"), QStringLiteral("计算机"), 2, 2});
+        env.store.loans.append({1, 1003, QDate(2026,3,1), QDate(2026,4,10), {}, false, 0});
+        env.store.loans.append({1, 1004, QDate(2026,3,2), QDate(2026,4,20), {}, false, 0});
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        QCOMPARE(table->rowCount(), 3);
+        table->sortItems(1, Qt::AscendingOrder);
+        int targetRow = -1;
+        for (int row = 0; row < table->rowCount(); ++row) {
+            if (table->item(row, 1)->text().contains(QStringLiteral("1003"))) targetRow = row;
+        }
+        QVERIFY(targetRow >= 0);
+        table->selectRow(targetRow);
+
+        page.findChild<QPushButton *>(QStringLiteral("returnButton"))->click();
+        auto *history = page.findChild<QTableWidget *>(QStringLiteral("readingHistoryTable"));
+        QCOMPARE(history->rowCount(), 1);
+        QVERIFY(history->item(0, 0)->text().contains(QStringLiteral("1003")));
+    }
+
+    void returnButtonIsProminentInReaderLibrary()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+
+        auto *button = page.findChild<QPushButton *>(QStringLiteral("returnButton"));
+        QVERIFY(button);
+        QCOMPARE(button->property("kind").toString(), QStringLiteral("primary"));
+        QVERIFY(!button->isHidden());
+        QVERIFY(button->isEnabled());
+        QVERIFY(button->minimumHeight() >= 36);
+        QVERIFY(button->minimumWidth() >= 140);
+        auto *bar = page.findChild<QFrame *>(QStringLiteral("loanActionBar"));
+        QVERIFY(bar);
+        QVERIFY(!bar->isHidden());
+    }
+
+    void librarianCirculationOnlyOffersDueReminder()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Librarian, 10000));
+
+        auto *tabs = page.findChild<QTabWidget *>(QStringLiteral("borrowTabs"));
+        QVERIFY(tabs);
+        QCOMPARE(tabs->count(), 3);
+        QVERIFY(!tabs->isTabVisible(2));  // 取消借阅历史栏
+        QCOMPARE(tabs->tabText(0), QStringLiteral("借阅记录"));
+        QCOMPARE(page.findChild<QLabel *>(QStringLiteral("pageTitle"))->text(),
+                 QStringLiteral("借阅管理"));
+        QVERIFY(page.findChild<QLabel *>(QStringLiteral("pageSubtitle"))->isHidden());
+        QVERIFY(page.findChild<QWidget *>(QStringLiteral("borrowControlsRow"))->isHidden());
+
+        // 选择读者/选择图书/办理借阅/归还/续借在馆员端全部不可见。
+        const QStringList hiddenNames = {
+            QStringLiteral("readerCombo"), QStringLiteral("bookCombo"),
+            QStringLiteral("primaryButton"), QStringLiteral("returnButton"),
+            QStringLiteral("renewButton")
+        };
+        for (const auto &name : hiddenNames) {
+            auto *widget = page.findChild<QWidget *>(name);
+            QVERIFY2(widget, qPrintable(name));
+            QVERIFY2(widget->isHidden(), qPrintable(name));
+        }
+        for (auto *hint : page.findChildren<QLabel *>(QStringLiteral("uiMuted"))) {
+            if (hint->text().contains(QStringLiteral("归还或续借"))) {
+                QVERIFY(hint->isHidden());
+            }
+        }
+
+        auto *remind = page.findChild<QPushButton *>(QStringLiteral("remindButton"));
+        QVERIFY(remind);
+        QVERIFY(!remind->isHidden());
+        QCOMPARE(remind->property("kind").toString(), QStringLiteral("primary"));
+        QSignalSpy spy(&page, &BorrowPage::reminderRequested);
+        remind->click();
+        QCOMPARE(spy.count(), 1);
+
+        // 读者端仍保留阅读历史与归还/续借，且提醒按钮不出现。
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+        QVERIFY(tabs->isTabVisible(2));
+        QVERIFY(remind->isHidden());
+        QVERIFY(!page.findChild<QPushButton *>(QStringLiteral("returnButton"))->isHidden());
+    }
+
+    void overdueBadgeDoesNotPaintDuplicateText()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Librarian, 10000));
+
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        QVERIFY(table);
+        auto *item = table->item(0, 5);
+        QVERIFY(item);
+        QCOMPARE(item->text(), QStringLiteral("已逾期 10 天"));
+        // 底层 item 文本仍可读取（测试/无障碍），但不再绘制，避免与徽标叠字。
+        QCOMPARE(item->foreground().color().alpha(), 0);
+        QVERIFY(table->cellWidget(0, 5) != nullptr);
+        QVERIFY(table->columnWidth(5) >= 140);
+    }
+
 };
 
 QTEST_MAIN(BorrowPageTest)

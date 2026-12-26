@@ -28,6 +28,10 @@ struct BorrowRules {
 };
 
 struct BorrowQuery {
+    // status 语义：0 全部、1 借阅中（不含逾期）、2 已逾期、3 已归还、
+    // 4 即将到期（7 天内）、5 当前借阅（未归还，含逾期）。
+    static constexpr int CurrentLoans = 5;
+
     QString keyword;
     int readerId = 0;
     int status = 0;

@@ -1,0 +1,15 @@
+<RCC>
+    <qresource prefix="/style">
+        <file alias="main.qss">main.qss</file>
+        <file alias="navigation.qss">navigation.qss</file>
+        <file alias="toolbar.qss">toolbar.qss</file>
+        <file alias="table.qss">table.qss</file>
+        <file alias="forms.qss">forms.qss</file>
+        <file alias="widgets.qss">widgets.qss</file>
+        <file alias="dialogs.qss">dialogs.qss</file>
+        <file alias="login.qss">login.qss</file>
+        <file alias="dashboard.qss">dashboard.qss</file>
+        <file alias="charts.qss">charts.qss</file>
+        <file alias="databasesetup.qss">databasesetup.qss</file>
+    </qresource>
+</RCC>

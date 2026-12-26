@@ -13,7 +13,7 @@
 ## 快速开始
 
 1. 准备 MySQL 并导入初始化脚本，参见 [数据库与持久化说明](./docs/database.md#1-环境与初始化)。初始超级管理员默认账号为 `admin / admin`，读者演示账号为 `reader / 123456`。
-2. 配置 `LIBRARY_DB_HOST`、`LIBRARY_DB_PORT`、`LIBRARY_DB_NAME`、`LIBRARY_DB_USER`、`LIBRARY_DB_PASSWORD` 环境变量；本地可运行 `.\scripts\run_library.ps1`。
+2. 首次启动时在弹出的连接向导中填写 MySQL 主机、端口、库名、用户名和密码；测试通过后自动保存到本机用户配置目录，之后启动无需再设置环境变量。也可用 `.\scripts\run_library.ps1` 便捷启动。
 3. 配置、构建并运行测试：
 
 ```powershell
@@ -22,7 +22,7 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-桌面程序产物为 `build/Books Management System.exe`。默认测试使用 Qt offscreen 和内存仓储，共 10 个测试目标；真实 MySQL 集成测试通过 `LIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS=ON` 启用，详见 [database.md](./docs/database.md#7-验证)。
+桌面程序产物为 `build/Books Management System.exe`。默认测试使用 Qt offscreen 和内存仓储，共 11 个测试目标；真实 MySQL 集成测试通过 `LIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS=ON` 启用，详见 [database.md](./docs/database.md#7-验证)。
 
 ## 架构概览
 
@@ -64,7 +64,7 @@ src/
 - **授权**：写操作以 `Session` 作为显式操作者，在应用服务入口校验并返回 `Unauthenticated` / `Forbidden`；页面显隐只改善体验。
 - **错误传播**：列表/分页查询统一返回 `QueryResult<T>`，失败不会伪装成空数据或全零统计。
 - **数据一致性**：核心写操作在仓储事务中完成校验、写入、库存/队列更新和版本递增；客户端每 2 秒检查 `data_revisions`。
-- **测试基线**：默认 10 个测试覆盖契约、认证权限、图书/借阅/用户/统计服务、页面控件、错误传播和读模型；MySQL 集成测试默认关闭，启用后的现状见数据库文档。
+- **测试基线**：默认 11 个测试覆盖契约、认证权限、图书/借阅/用户/统计服务、页面控件、错误传播和读模型；MySQL 集成测试默认关闭，启用后的现状见数据库文档。
 
 ### 当前边界
 

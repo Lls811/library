@@ -68,7 +68,7 @@
 
 - 提交信息使用清晰的祈使句并带范围，例如 `feat(books): support paginated catalog query`、`fix(circulation): return conflict on stale loan`、`docs: add architecture diagrams`。
 - 一个提交应能说明“为什么”和“改了什么”；不要把大规模移动与业务改造混在一个不可审阅的提交里。
-- 禁止提交：数据库凭据、`LIBRARY_DB_PASSWORD` 值、`build/`、`.env`、个人绝对路径、临时调试文件。
+- 禁止提交：数据库凭据、`LIBRARY_DB_PASSWORD` 值、`database.ini`（首次运行向导生成的本机配置）、`build/`、`.env`、个人绝对路径、临时调试文件。
 
 ### 4.3 Pull Request / 合并前检查
 
@@ -156,7 +156,7 @@ ctest --test-dir build --output-on-failure
 |---|---|
 | [README.md](../README.md) | 项目定位、快速开始、文档索引和能力概览 |
 | [architecture.md](./architecture.md) | 架构图、分层规则、依赖方向、关键机制、架构边界 |
-| [database.md](./database.md) | 环境变量、初始化、表职责、迁移、事务、同步和数据库验证 |
+| [database.md](./database.md) | 首次运行连接配置与持久化、初始化、表职责、迁移、事务、同步和数据库验证 |
 | [modules.md](./modules.md) | 各业务域页面/服务/仓储/规则/测试清单 |
 | [collaboration.md](./collaboration.md) | 责任域、接口变更、Git 流程、评审、交接和完成定义 |
 | [project_presentation.md](./project_presentation.md) | 答辩演示路径和讲解提示 |

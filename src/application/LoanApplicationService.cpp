@@ -333,6 +333,8 @@ QueryResult<LoanView> LoanApplicationService::searchLoans(const Session &actor,
         if (query.status == 4
             && (loan.returned || !loan.dueDate.isValid()
                 || loan.dueDate < current || loan.dueDate > soonLimit)) continue;
+        // 我的借阅：只显示尚未归还的记录，逾期图书仍留在当前借阅列表中。
+        if (query.status == BorrowQuery::CurrentLoans && loan.returned) continue;
         rows.append(row);
     }
     std::sort(rows.begin(), rows.end(), [](const LoanView &left, const LoanView &right) {

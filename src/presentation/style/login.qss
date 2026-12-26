@@ -1,0 +1,12 @@
+/* =========================================================================
+ * login.qss — 登录页：冻结文件 loginpage.cpp 的既有规则原样迁入。
+ * 约束：保持现有「正中间卡片」布局不变，不调布局、不改配色、不改 loginpage.cpp。
+ * 仅把原 QFrame#loginPanel 规则原样迁移，并补充视觉稿中已确认的标题/输入框令牌。
+ * ========================================================================= */
+QFrame#loginPanel{background:white;border:1px solid #E5E1D8;border-radius:14px;}
+
+QFrame#loginPanel QLabel#pageTitle {
+    font-size: 24px; font-weight: 700; color: #176F82;
+}
+QFrame#loginPanel QLabel#loginSubtitle { font-size: 12px; color: #64777D; }
+QFrame#loginPanel QLineEdit { min-height: 38px; }

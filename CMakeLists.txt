@@ -34,6 +34,8 @@ target_include_directories(library_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR
 target_link_libraries(library_application PUBLIC library_domain Qt${QT_VERSION_MAJOR}::Core)
 
 set(LIBRARY_INFRASTRUCTURE_SOURCES
+    src/infrastructure/config/ConnectionSettings.cpp
+    src/infrastructure/config/ConnectionSettings.h
     src/infrastructure/mysql/MySqlConnection.cpp
     src/infrastructure/mysql/MigrationManager.cpp
     src/infrastructure/mysql/DataRevisions.cpp
@@ -50,6 +52,35 @@ set(LIBRARY_INFRASTRUCTURE_SOURCES
 add_library(library_infrastructure STATIC ${LIBRARY_INFRASTRUCTURE_SOURCES})
 target_include_directories(library_infrastructure PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(library_infrastructure PUBLIC library_application Qt${QT_VERSION_MAJOR}::Sql)
+# Windows DPAPI 用于加密保存的数据库密码（当前用户上下文）。
+if(WIN32)
+    target_link_libraries(library_infrastructure PUBLIC crypt32)
+endif()
+
+# 表现层公共控件：只依赖 Qt Widgets，不感知 ServiceRegistry / 数据库。
+set(LIBRARY_PRESENTATION_WIDGET_SOURCES
+    src/presentation/style/styleloader.cpp
+    src/presentation/style/styleloader.h
+    src/presentation/style/styletokens.h
+    src/presentation/widgets/statcard.cpp
+    src/presentation/widgets/statcard.h
+    src/presentation/widgets/searchbar.cpp
+    src/presentation/widgets/searchbar.h
+    src/presentation/widgets/statusbadge.cpp
+    src/presentation/widgets/statusbadge.h
+    src/presentation/widgets/confirmdialog.cpp
+    src/presentation/widgets/confirmdialog.h
+    src/presentation/widgets/chartwidget.cpp
+    src/presentation/widgets/chartwidget.h
+    src/presentation/widgets/commonwidgets.cpp
+    src/presentation/widgets/commonwidgets.h
+    src/presentation/widgets/tablekit.cpp
+    src/presentation/widgets/tablekit.h
+)
+add_library(library_presentation_widgets STATIC ${LIBRARY_PRESENTATION_WIDGET_SOURCES})
+target_include_directories(library_presentation_widgets PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(library_presentation_widgets PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)
 
 # Aggregate target used by the executable and tests; layer boundaries are enforced by the three targets above.
 add_library(library_core INTERFACE)
@@ -57,16 +88,20 @@ target_link_libraries(library_core INTERFACE
     library_infrastructure
     library_application
     library_domain
+    library_presentation_widgets
     Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::Sql
 )
 
 set(APP_SOURCES
     src/main.cpp
+    src/presentation/dialogs/databasesetupdialog.cpp
+    src/presentation/dialogs/databasesetupdialog.h
     src/presentation/mainwindow/mainwindow.cpp
     src/presentation/mainwindow/mainwindow_auth.cpp
     src/presentation/mainwindow/mainwindow_books.cpp
     src/presentation/mainwindow/mainwindow_circulation.cpp
+    src/presentation/mainwindow/mainwindow_shell.cpp
     src/presentation/mainwindow/mainwindow.h
     src/presentation/mainwindow/mainwindow.ui
     src/presentation/pages/dashboardpage.cpp
@@ -95,6 +130,7 @@ set(APP_SOURCES
     src/presentation/pages/noticespage.h
     src/presentation/pages/auditpage.cpp
     src/presentation/pages/auditpage.h
+    src/presentation/style/style.qrc
 )
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/BooksManagementSystem_zh_CN.ts")
     set(TS_FILES BooksManagementSystem_zh_CN.ts)
@@ -131,6 +167,7 @@ if(BUILD_TESTING)
     endfunction()
 
     add_library_test(application_contracts_test tests/application_contracts_test.cpp)
+    add_library_test(connection_settings_test tests/database/connection_settings_test.cpp)
     add_library_test(application_quality_test tests/application/application_quality_test.cpp)
     add_library_test(authapplicationservice_test tests/application/authapplicationservice_test.cpp)
     add_library_test(team1_book_service_test tests/team1_books/book_service_test.cpp)

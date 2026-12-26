@@ -1,0 +1,177 @@
+/* =========================================================================
+ * main.qss — 全局基底 / 设计令牌（Design Tokens）
+ * 令牌：#F5F8F9 背景 · #198CA5 主色 · #176F82 标题 · #FFFFFF 卡片
+ *       #299D70 成功 · #E6A23C 警告 · #D9534F 危险 · #64777D 辅助
+ *       #E3EBED 边框 · #EAF6F8 主色浅底 · #F2FAFB 更浅底 · 10px 圆角
+ * ========================================================================= */
+QWidget {
+    font-family: "Microsoft YaHei", "Segoe UI", "PingFang SC", sans-serif;
+    font-size: 13px;
+    color: #263B42;
+}
+
+QMainWindow, QWidget#mainShell, QWidget#loginShell, QWidget#appShell, QWidget#pageContent,
+QStackedWidget#pageContent, QWidget#team4Page, QWidget#contentFrame,
+QScrollArea, QScrollArea > QWidget > QWidget {
+    background: #F5F8F9;
+}
+QScrollArea { border: 0; }
+
+QToolTip {
+    background: #263B42;
+    color: #FFFFFF;
+    border: 0;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 12px;
+}
+
+/* ---------- 标题层级 ---------- */
+QLabel#pageTitle, QLabel#dashboardTitle, QLabel#bookTitle {
+    font-size: 24px;
+    font-weight: 700;
+    color: #176F82;
+}
+QLabel#uiSectionTitle, QLabel#sectionTitle {
+    font-size: 15px;
+    font-weight: 700;
+    color: #176F82;
+}
+QLabel#pageSubtitle, QLabel#uiMuted, QLabel#uiHint {
+    font-size: 12px;
+    color: #64777D;
+}
+QLabel#uiHeading {
+    font-size: 16px;
+    font-weight: 700;
+    color: #176F82;
+}
+QLabel#uiCaption { font-size: 12px; color: #64777D; }
+QLabel#uiValue { font-size: 28px; font-weight: 700; color: #176F82; }
+QLabel#uiNum { font-weight: 600; color: #263B42; }
+QLabel#emptyHint, QLabel#emptyState { font-size: 12px; color: #64777D; padding: 10px; }
+
+/* ---------- 卡片 ---------- */
+QFrame#uiCard, QFrame#card, QWidget#uiCard {
+    background: #FFFFFF;
+    border: 1px solid #E3EBED;
+    border-radius: 10px;
+}
+QFrame#uiCardTight { background: #FFFFFF; border: 1px solid #E3EBED; border-radius: 10px; }
+
+QGroupBox {
+    background: #FFFFFF;
+    border: 1px solid #E3EBED;
+    border-radius: 10px;
+    margin-top: 14px;
+    padding: 16px 14px 12px 14px;
+    font-weight: 600;
+    color: #176F82;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 12px;
+    padding: 0 5px;
+    color: #176F82;
+    font-size: 14px;
+}
+
+/* ---------- 滚动条 ---------- */
+QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
+QScrollBar::handle:vertical { background: #D3E0E3; border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical:hover { background: #B7DDE5; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar:horizontal { background: transparent; height: 8px; margin: 0; }
+QScrollBar::handle:horizontal { background: #D3E0E3; border-radius: 4px; min-width: 30px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+
+/* ---------- 菜单 ---------- */
+QMenu {
+    background: #FFFFFF;
+    border: 1px solid #E3EBED;
+    border-radius: 10px;
+    padding: 6px;
+}
+QMenu::item { padding: 8px 24px; border-radius: 6px; font-size: 13px; }
+QMenu::item:selected { background: #EAF6F8; color: #198CA5; }
+QMenu::item:disabled { color: #64777D; }
+QMenu::separator { height: 1px; margin: 5px 8px; background: #EFF4F5; }
+
+/* ---------- 状态条 / 标签 / 胶囊 ---------- */
+QLabel#statusBanner, QLabel#uiNoticeBar {
+    font-size: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+}
+QLabel#statusBanner[state="success"], QLabel#uiNoticeBar[tone="ok"] {
+    color: #299D70; background: #EAF7F0;
+}
+QLabel#statusBanner[state="error"], QLabel#uiNoticeBar[tone="err"] {
+    color: #D9534F; background: #FCEDEC;
+}
+QLabel#uiNoticeBar[tone="warn"] { color: #C98A24; background: #FDF5E7; }
+QLabel#uiNoticeBar[tone="info"] { color: #198CA5; background: #EAF6F8; }
+
+QLabel#uiTag, QLabel#tag {
+    color: #198CA5; background: #EAF6F8;
+    font-size: 11px; padding: 3px 9px; border-radius: 6px;
+}
+QPushButton#uiChip, QToolButton#uiChip, QLabel#uiChip {
+    border: 1px solid #E3EBED; border-radius: 16px;
+    background: #FFFFFF; color: #5B6F75; font-size: 12px;
+    padding: 0 12px; min-height: 28px; max-height: 28px;
+}
+QPushButton#uiChip:hover, QToolButton#uiChip:hover { border-color: #B7DDE5; }
+QPushButton#uiChip[active="true"], QToolButton#uiChip[active="true"] {
+    background: #EAF6F8; border-color: #B7DDE5; color: #198CA5; font-weight: 600;
+}
+
+/* ---------- 进度条 ---------- */
+QProgressBar, QFrame#uiProgress {
+    background: #EFF4F5; border: 0; border-radius: 4px;
+    min-height: 6px; max-height: 6px;
+}
+QProgressBar::chunk { background: #198CA5; border-radius: 4px; }
+
+/* ---------- 摘要块 ---------- */
+QFrame#uiSummary {
+    background: #F2FAFB; border: 1px solid #D6EDF1; border-radius: 10px;
+}
+
+/* ---------- 列表行 ---------- */
+QFrame#uiListRow { border-bottom: 1px solid #EFF4F5; background: transparent; }
+
+/* ---------- 兼容既有页面的语义标签 ---------- */
+QLabel#uiSuccess, QLabel#workerStatusLabel { font-size: 12px; color: #299D70; }
+QLabel#uiHeading[compact="true"] { font-size: 13px; }
+QLabel#workerDetailTitle, QLabel#bookStatus {
+    font-size: 16px; font-weight: 700; color: #176F82;
+}
+QLabel#myLibraryCurrentLoans, QLabel#myLibraryDueSoon,
+QLabel#myLibraryOverdue, QLabel#myLibraryAvailable {
+    font-size: 22px; font-weight: 700; color: #176F82;
+}
+QLabel#bookCoverLarge {
+    background: #EAF6F8; border: 1px solid #E3EBED; border-radius: 10px;
+    color: #176F82; font-size: 13px; font-weight: 600;
+}
+QFrame#bookOperations, QFrame#myLibrarySummaryCard {
+    background: #FFFFFF; border: 1px solid #E3EBED; border-radius: 10px;
+}
+
+/* ---------- 遗留 objectName 到统一令牌的映射（保持测试契约不变） ---------- */
+QLabel#resultSummary, QLabel#loanSummary, QLabel#readingHistorySummary,
+QLabel#reservationHint, QLabel#bookMetadata, QLabel#bookDescription,
+QLabel#profileText, QLabel#breadcrumb {
+    font-size: 12px; color: #64777D;
+}
+QLabel#bookCoverLarge QLabel { background: transparent; }
+QPushButton#clearFiltersButton, QPushButton#breadcrumbBack,
+QPushButton#authorBooksButton, QPushButton#publisherBooksButton {
+    border: 0; background: transparent; color: #198CA5;
+    padding: 0 6px; min-height: 26px;
+}
+QPushButton#clearFiltersButton:hover, QPushButton#breadcrumbBack:hover,
+QPushButton#authorBooksButton:hover, QPushButton#publisherBooksButton:hover {
+    text-decoration: underline; color: #14788D;
+}

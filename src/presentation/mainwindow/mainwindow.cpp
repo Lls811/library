@@ -1,4 +1,6 @@
 #include "presentation/mainwindow/mainwindow.h"
+#include "presentation/style/styletokens.h"
+
 #include <QAction>
 #include <QGridLayout>
 #include <QDate>
@@ -11,6 +13,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QSizeGrip>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
@@ -23,107 +26,6 @@
 #include "presentation/pages/settingspage.h"
 #include "presentation/pages/statisticspage.h"
 
-namespace {
-
-QIcon notificationBellIcon()
-{
-    QPixmap pixmap(24, 24);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(QStringLiteral("#176F82")));
-
-    QPainterPath bell;
-    bell.moveTo(5, 17);
-    bell.cubicTo(6.7, 15.5, 7.2, 14.2, 7.2, 12.1);
-    bell.lineTo(7.2, 10.1);
-    bell.cubicTo(7.2, 6.9, 9.2, 4.5, 12, 4.1);
-    bell.cubicTo(14.8, 4.5, 16.8, 6.9, 16.8, 10.1);
-    bell.lineTo(16.8, 12.1);
-    bell.cubicTo(16.8, 14.2, 17.3, 15.5, 19, 17);
-    bell.closeSubpath();
-    painter.drawPath(bell);
-    painter.drawRoundedRect(QRectF(9, 17, 6, 2), 1, 1);
-    painter.drawEllipse(QRectF(10.5, 19.5, 3, 3));
-    return QIcon(pixmap);
-}
-
-} // namespace
-
-MainWindow::MainWindow(const Library::Application::ServiceRegistry &serviceRegistry,
-                       const Library::OperationResult &startupResult,
-                       const DataRevisions &initialRevisions,
-                       const QString &revisionError, QWidget *parent)
-    : QMainWindow(parent), services(serviceRegistry)
-{
-    // 构造阶段只完成数据准备和登录页创建，主页面在登录成功后按需创建。
-    resize(1100, 700);
-    setWindowTitle("Books Management System");
-    setStyleSheet(QStringLiteral(
-        "QMainWindow,#mainShell{background:#F5F8F9;color:#263B42;}"
-        "QToolTip{background:#263B42;color:white;border:0;padding:5px 8px;}"
-        "QListWidget#sideNav,QStackedWidget#pageContent{background:#FFFFFF;"
-        "border:1px solid #DDE6E9;border-radius:12px;}"
-        "QListWidget#sideNav{padding:6px;}"
-        "QListWidget#sideNav::item{padding:10px;border-radius:8px;min-height:24px;}"
-        "QListWidget#sideNav::item:hover{background:#EAF6F8;}"
-        "QListWidget#sideNav::item:selected{background:#DDF3F7;color:#167F98;}"
-        "QLineEdit,QComboBox,QDateEdit,QSpinBox,QDoubleSpinBox,QTextEdit,QPlainTextEdit{"
-        "min-height:34px;padding:2px 8px;border:1px solid #D9D5CC;"
-        "border-radius:8px;background:white;}"
-        "QLineEdit:focus,QComboBox:focus,QDateEdit:focus,QSpinBox:focus,"
-        "QDoubleSpinBox:focus,QTextEdit:focus,QPlainTextEdit:focus{border:1px solid #37AFC6;}"
-        "QPushButton{min-height:34px;padding:2px 12px;border:1px solid #D9D5CC;"
-        "border-radius:8px;background:white;color:#176F82;}"
-        "QPushButton:hover{background:#EAF6F8;}"
-        "QPushButton:disabled{color:#9A9A94;background:#F2F1EC;}"
-        "QPushButton#primaryButton{background:#198CA5;color:white;border:0;}"
-        "QPushButton#primaryButton:hover{background:#14788D;}"
-        "QToolButton#profileButton{min-height:36px;padding:2px 12px;border:1px solid #D9D5CC;"
-        "border-radius:8px;background:white;color:#176F82;font-weight:600;}"
-        "QToolButton#profileButton:hover{background:#EAF6F8;}"
-        "QToolButton#notificationsButton{min-width:38px;max-width:38px;"
-        "min-height:38px;max-height:38px;border:1px solid #D9D5CC;"
-        "border-radius:19px;background:white;padding:0;}"
-        "QToolButton#notificationsButton:hover{background:#EAF6F8;}"
-        "QLabel#notificationBadge{background:#E35454;color:white;border:2px solid white;"
-        "border-radius:10px;font-size:10px;font-weight:700;min-width:16px;"
-        "min-height:16px;max-height:16px;padding:0 2px;}"
-        "QToolButton#navToggle{min-width:38px;min-height:36px;border:0;"
-        "border-radius:8px;background:transparent;color:#198CA5;}"
-        "QToolButton#navToggle:hover{background:#EAF6F8;}"
-        "QLineEdit#discoverySearchEdit{font-size:16px;min-height:42px;}"
-        "QPushButton#advancedSearchButton{border:0;color:#16849B;text-decoration:underline;}"
-        "QListWidget#popularCategories{border:0;background:transparent;}"
-        "QListWidget#popularCategories::item{background:#EAF6F8;color:#176F82;"
-        "border:1px solid #D4EDF1;border-radius:16px;padding:8px 12px;}"
-        "QListWidget#popularCategories::item:hover{background:#DDF3F7;}"
-        "QListWidget#recommendationGrid{border:0;background:transparent;}"
-        "QListWidget#recommendationGrid::item{background:white;border:1px solid #DDE6E9;"
-        "border-radius:10px;padding:8px;color:#263B42;}"
-        "QListWidget#recommendationGrid::item:hover{border:1px solid #37AFC6;"
-        "background:#F7FCFD;}"
-        "QFrame#loginPanel{background:white;border:1px solid #E5E1D8;border-radius:14px;}"
-        "QMenu{background:white;border:1px solid #E5E1D8;padding:6px;}"
-        "QMenu::item{padding:8px 24px;border-radius:4px;}"
-        "QMenu::item:selected{background:#EAF6F8;color:#176F82;}"
-        "QMenu::item:disabled{color:#59656A;}"
-        "QMenu::separator{height:1px;margin:5px 8px;background:#E5E1D8;}"
-        "QTableWidget{background:white;border:1px solid #E5E1D8;gridline-color:#EEEAE3;}"
-        "QTableWidget::item{padding:6px;}"
-        "QTableWidget::item:selected{background:#DDF3F7;color:#176F82;}"
-        "QHeaderView::section{background:#F2F1EC;color:#34484D;padding:8px;"
-        "border:0;border-bottom:1px solid #E5E1D8;font-weight:600;}"
-        "QLabel#pageTitle,QLabel#bookTitle{font-size:24px;font-weight:700;color:#176F82;}"
-        "QGroupBox{font-weight:600;border:1px solid #E5E1D8;border-radius:10px;"
-        "margin-top:12px;padding-top:10px;}"
-        "QGroupBox::title{subcontrol-origin:margin;left:12px;padding:0 4px;color:#1F3A44;}"
-    ));
-    loadData(startupResult, initialRevisions, revisionError);
-    buildLoginPage();
-}
-
 MainWindow::~MainWindow() = default;
 
 void MainWindow::loadData(const Library::OperationResult &startupResult,
@@ -132,7 +34,7 @@ void MainWindow::loadData(const Library::OperationResult &startupResult,
 {
     if (!startupResult.ok) {
         lastDataError = startupResult.message;
-        statusBar()->showMessage("数据库连接失败：" + startupResult.message, 30000);
+        statusBar()->showMessage("数据库连接失败：" + startupResult.message, 15000);
         return;
     }
     if (!revisionError.isEmpty()) {
@@ -146,7 +48,7 @@ void MainWindow::loadData(const Library::OperationResult &startupResult,
     const auto workers = services.userService.allWorkers();
     if (readers.ok && workers.ok && readers.items.isEmpty() && workers.items.isEmpty()) {
         statusBar()->showMessage(
-            "数据库已连接，但没有可登录账号。请先执行 sql/library_mvp.sql 初始化数据。", 30000);
+            "数据库已连接，但没有可登录账号。请先执行 sql/library_mvp.sql 初始化数据。", 15000);
     } else {
         statusBar()->showMessage("已连接 MySQL，数据加载完成。", 5000);
     }
@@ -210,432 +112,71 @@ void MainWindow::syncRemoteChanges(qint64 core, qint64 settings,
 }
 
 void MainWindow::buildLoginPage() {
+    namespace Tokens = Library::Presentation::Tokens;
     pages = new QStackedWidget(this);
     setCentralWidget(pages);
+
+    // 登录壳：与主界面同款 30px 自定义标题栏 + 右下角缩放手柄。
+    // loginpage.cpp 保持冻结，缩放能力完全由外壳提供。
+    loginShell = new QWidget;
+    loginShell->setObjectName(QStringLiteral("loginShell"));
+    loginShell->setAttribute(Qt::WA_StyledBackground, true);
+    auto *root = new QVBoxLayout(loginShell);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+
+    loginTitleBar = new QFrame(loginShell);
+    loginTitleBar->setObjectName(QStringLiteral("titleBar"));
+    loginTitleBar->setAttribute(Qt::WA_StyledBackground, true);
+    loginTitleBar->setFixedHeight(Tokens::TitleBarHeight);
+    auto *bar = new QHBoxLayout(loginTitleBar);
+    bar->setContentsMargins(14, 0, 6, 0);
+    bar->setSpacing(8);
+    auto *mark = new QLabel(QStringLiteral("图"), loginTitleBar);
+    mark->setObjectName(QStringLiteral("titleBarMark"));
+    mark->setAlignment(Qt::AlignCenter);
+    bar->addWidget(mark);
+    auto *text = new QLabel(QStringLiteral("智慧图书馆管理系统 · 登录"), loginTitleBar);
+    text->setObjectName(QStringLiteral("titleBarText"));
+    bar->addWidget(text);
+    bar->addStretch();
+    const QStringList glyphs = {QStringLiteral("─"), QStringLiteral("□"), QStringLiteral("✕")};
+    for (int i = 0; i < glyphs.size(); ++i) {
+        auto *button = new QToolButton(loginTitleBar);
+        button->setObjectName(QStringLiteral("titleBarCtrl"));
+        button->setText(glyphs.at(i));
+        button->setToolTip(i == 0 ? QStringLiteral("最小化")
+                                 : i == 1 ? QStringLiteral("最大化 / 还原")
+                                          : QStringLiteral("关闭"));
+        if (i == 2) button->setProperty("closeButton", QStringLiteral("true"));
+        bar->addWidget(button);
+        if (i == 0) connect(button, &QToolButton::clicked, this, &QMainWindow::showMinimized);
+        if (i == 1) connect(button, &QToolButton::clicked, this, [this] {
+            isMaximized() ? showNormal() : showMaximized();
+        });
+        if (i == 2) connect(button, &QToolButton::clicked, this, &QMainWindow::close);
+    }
+    loginTitleBar->installEventFilter(this);
+    root->addWidget(loginTitleBar);
+
     loginPage = new LoginPage;
-    pages->addWidget(loginPage);
+    root->addWidget(loginPage, 1);
+    loginGrip = new QSizeGrip(loginShell);
+    loginGrip->setFixedSize(14, 14);
+    loginGrip->setToolTip(QStringLiteral("拖动可调整登录窗口大小"));
+    loginGrip->raise();
+
+    // 无边框窗口没有系统缩放边框：开启鼠标跟踪以便边缘显示缩放光标。
+    loginShell->setMouseTracking(true);
+    for (auto *child : loginShell->findChildren<QWidget *>()) {
+        child->setMouseTracking(true);
+    }
+
+    pages->addWidget(loginShell);
     connect(loginPage, &LoginPage::loginRequested, this, &MainWindow::login);
 }
 
-void MainWindow::buildMainPage() {
-    // 主界面只创建一次，重复登录时复用已有页面和数据表。
-    if (pages->count() > 1) {
-        QWidget *previousDashboard = mainPages.at(0);
-        auto *dashboard = createDashboardPage();
-        mainContent->insertWidget(0, dashboard);
-        mainPages[0] = dashboard;
-        mainContent->removeWidget(previousDashboard);
-        previousDashboard->deleteLater();
-        return;
-    }
-
-    auto *p = new QWidget;
-    p->setObjectName(QStringLiteral("mainShell"));
-    auto *v = new QVBoxLayout(p);
-    v->setContentsMargins(18, 14, 18, 18);
-    v->setSpacing(14);
-    auto *top = new QHBoxLayout;
-    auto *navToggle = new QToolButton;
-    navToggle->setObjectName(QStringLiteral("navToggle"));
-    navToggle->setIcon(style()->standardIcon(QStyle::SP_TitleBarMenuButton));
-    navToggle->setToolTip(QStringLiteral("展开导航"));
-    auto *notificationButton = new QToolButton;
-    notificationButton->setObjectName(QStringLiteral("notificationsButton"));
-    notificationButton->setAccessibleName(QStringLiteral("通知中心"));
-    notificationButton->setIcon(notificationBellIcon());
-    notificationButton->setIconSize(QSize(20, 20));
-    notificationButton->setPopupMode(QToolButton::InstantPopup);
-    auto *notificationMenu = new QMenu(notificationButton);
-    notificationMenu->setMinimumWidth(360);
-    notificationButton->setMenu(notificationMenu);
-    auto *notificationContainer = new QWidget;
-    auto *notificationLayout = new QGridLayout(notificationContainer);
-    notificationLayout->setContentsMargins(0, 0, 0, 0);
-    notificationLayout->setSpacing(0);
-    notificationLayout->addWidget(notificationButton, 0, 0);
-    notificationBadge = new QLabel(notificationContainer);
-    notificationBadge->setObjectName(QStringLiteral("notificationBadge"));
-    notificationBadge->setAlignment(Qt::AlignCenter);
-    notificationBadge->hide();
-    notificationLayout->addWidget(notificationBadge, 0, 0, Qt::AlignTop | Qt::AlignRight);
-    profileButton = new QToolButton;
-    profileButton->setObjectName(QStringLiteral("profileButton"));
-    profileButton->setText(QStringLiteral("个人中心"));
-    profileButton->setPopupMode(QToolButton::InstantPopup);
-    auto *userMenu = new QMenu(profileButton);
-    auto *profileHeading = userMenu->addAction(QStringLiteral("个人信息"));
-    auto *profileName = userMenu->addAction(QString());
-    auto *profileAccount = userMenu->addAction(QString());
-    auto *profileRole = userMenu->addAction(QString());
-    profileHeading->setEnabled(false);
-    profileName->setEnabled(false);
-    profileAccount->setEnabled(false);
-    profileRole->setEnabled(false);
-    userMenu->addSeparator();
-    auto *changePassword = userMenu->addAction(QStringLiteral("修改本人密码"));
-    auto *logout = userMenu->addAction(QStringLiteral("退出登录"));
-    profileButton->setMenu(userMenu);
-    connect(userMenu, &QMenu::aboutToShow, this,
-            [this, profileName, profileAccount, profileRole] {
-        const auto session = appContext.session();
-        QString roleName;
-        switch (session.role) {
-        case Library::WorkerRole::Reader:
-            roleName = QStringLiteral("读者");
-            break;
-        case Library::WorkerRole::Librarian:
-            roleName = QStringLiteral("馆员");
-            break;
-        case Library::WorkerRole::Administrator:
-            roleName = session.isSuperAdmin ? QStringLiteral("管理员（超级管理员）")
-                                            : QStringLiteral("管理员");
-            break;
-        }
-        profileName->setText(QStringLiteral("姓名：%1").arg(session.displayName));
-        profileAccount->setText(QStringLiteral("账号：%1").arg(session.username));
-        profileRole->setText(QStringLiteral("身份：%1").arg(roleName));
-    });
-
-    auto *brand = new QLabel(QStringLiteral("图书馆"));
-    brand->setStyleSheet(QStringLiteral("font-size:20px;font-weight:700;color:#176F82;"));
-    top->addWidget(navToggle);
-    top->addWidget(brand);
-    top->addStretch();
-    top->addWidget(notificationContainer);
-    top->addWidget(profileButton);
-    v->addLayout(top);
-
-    auto *body = new QHBoxLayout;
-    body->setSpacing(14);
-    navigation = new QListWidget;
-    navigation->setObjectName(QStringLiteral("sideNav"));
-    navigation->setFixedWidth(64);
-    navigation->setSpacing(4);
-    navigation->setIconSize(QSize(22, 22));
-    mainContent = new QStackedWidget;
-    mainContent->setObjectName(QStringLiteral("pageContent"));
-
-    auto addPage = [this](const QString &title, QWidget *page) {
-        auto *item = new QListWidgetItem(title, navigation);
-        item->setData(Qt::UserRole, title);
-        item->setData(Qt::AccessibleTextRole, title);
-        item->setToolTip(title);
-        mainPages.append(page);
-        mainContent->addWidget(page);
-    };
-    addPage(QStringLiteral("首页"), createDashboardPage());
-    borrowPage = new Library::Presentation::BorrowPage(services.loanService);
-    addPage(QStringLiteral("我的图书馆"), borrowPage);
-    const auto catalogBooks = services.bookService.searchAllBooks();
-    if (!catalogBooks.ok) {
-        statusBar()->showMessage("图书目录加载失败：" + catalogBooks.message, 10000);
-    }
-    catalogPage = new Library::Presentation::BooksPage(catalogBooks.items);
-    addPage(QStringLiteral("图书目录"), catalogPage);
-    bookManagementPage = new Library::Presentation::BookPage(services.bookService);
-    addPage(QStringLiteral("图书管理"), bookManagementPage);
-    kindPage = new Library::Presentation::KindPage(services.bookService);
-    addPage(QStringLiteral("分类管理"), kindPage);
-    addPage(QStringLiteral("借阅管理"), new QWidget);
-    readerManagementPage = new ReaderManagementPage(services.userService);
-    connect(readerManagementPage, &ReaderManagementPage::dataChanged,
-            this, [this] {
-        refreshDashboard();
-    });
-    connect(readerManagementPage, &ReaderManagementPage::loansChanged,
-            this, &MainWindow::refreshLoans);
-    connect(readerManagementPage, &ReaderManagementPage::errorOccurred,
-            this, &MainWindow::error);
-    addPage(QStringLiteral("读者管理"), readerManagementPage);
-
-    workerManagementPage = new WorkerManagementPage(services.userService);
-    connect(workerManagementPage, &WorkerManagementPage::dataChanged,
-            this, [this] {
-        workerManagementPage->refresh();
-        // 当前登录人员修改自身资料后，同步会话显示与统计页面。
-        const auto current = appContext.session();
-        if (const auto updated = services.userService.findWorker(current.userId)) {
-            Library::Session refreshed = current;
-            refreshed.displayName = updated->name;
-            refreshed.username = updated->username;
-            refreshed.isSuperAdmin = updated->isSuperAdmin;
-            appContext.setSession(refreshed);
-            if (profileButton) {
-                profileButton->setText(refreshed.displayName.isEmpty()
-                                           ? refreshed.username
-                                           : refreshed.displayName);
-            }
-        }
-        refreshDashboard();
-        if (statisticsPage) statisticsPage->refresh();
-    });
-    connect(workerManagementPage, &WorkerManagementPage::errorOccurred,
-            this, &MainWindow::error);
-    addPage(QStringLiteral("人员管理"), workerManagementPage);
-    statisticsPage = new Library::Presentation::StatisticsPage(&services.statisticsService);
-    addPage(QStringLiteral("统计看板"), statisticsPage);
-    settingsPage = new Library::Presentation::SettingsPage(&services.settingsService);
-    addPage(QStringLiteral("系统设置"), settingsPage);
-    noticesPage = new Library::Presentation::NoticesPage(&services.noticeService);
-    addPage(QStringLiteral("公告管理"), noticesPage);
-    auditPage = new Library::Presentation::AuditPage(&services.auditService);
-    addPage(QStringLiteral("操作日志"), auditPage);
-
-    const QStyle::StandardPixmap navigationIcons[] = {
-        QStyle::SP_ComputerIcon,
-        QStyle::SP_DirHomeIcon,
-        QStyle::SP_FileDialogContentsView,
-        QStyle::SP_FileDialogDetailedView,
-        QStyle::SP_DirIcon,
-        QStyle::SP_BrowserReload,
-        QStyle::SP_DirHomeIcon,
-        QStyle::SP_FileDialogInfoView,
-        QStyle::SP_ComputerIcon,
-        QStyle::SP_FileDialogDetailedView,
-        QStyle::SP_MessageBoxInformation,
-        QStyle::SP_FileDialogInfoView
-    };
-    for (int i = 0; i < navigation->count(); ++i) {
-        auto *item = navigation->item(i);
-        item->setIcon(style()->standardIcon(navigationIcons[i]));
-        item->setText(QString());
-        item->setTextAlignment(Qt::AlignCenter);
-    }
-
-    detailPage = new Library::Presentation::BookDetailPage(catalogBooks.items);
-    mainContent->addWidget(detailPage);
-
-    body->addWidget(navigation);
-    body->addWidget(mainContent, 1);
-    v->addLayout(body, 1);
-
-    connect(navToggle, &QToolButton::clicked, this, [this, navToggle] {
-        const bool expanded = navigation->width() < 100;
-        navigation->setFixedWidth(expanded ? 190 : 64);
-        for (int i = 0; i < navigation->count(); ++i) {
-            auto *item = navigation->item(i);
-            item->setText(expanded ? item->data(Qt::UserRole).toString() : QString());
-            item->setTextAlignment(expanded ? Qt::AlignVCenter | Qt::AlignLeft
-                                            : Qt::AlignCenter);
-        }
-        navToggle->setToolTip(expanded ? QStringLiteral("收起导航")
-                                       : QStringLiteral("展开导航"));
-    });
-
-    // 切到统计/公告/日志页时自动刷新，保证看到最新数据。
-    connect(mainContent, &QStackedWidget::currentChanged, this, [this](int) {
-        QWidget *current = mainContent->currentWidget();
-        if (current == mainPages.value(0)) {
-            refreshDashboard();
-        }
-        if (current == borrowPage) {
-            const auto settingsResult = services.settingsService.reload();
-            if (!settingsResult.ok) {
-                statusBar()->showMessage("系统设置刷新失败：" + settingsResult.message, 10000);
-            }
-            borrowPage->refresh();
-        }
-        if (current == readerManagementPage) {
-            readerManagementPage->refresh();
-        }
-        if (current == workerManagementPage) {
-            workerManagementPage->refresh();
-        }
-        if (current == statisticsPage) statisticsPage->refresh();
-        if (current == settingsPage) settingsPage->refreshFromStore();
-        if (current == noticesPage) noticesPage->refresh();
-        if (current == auditPage) auditPage->refresh();
-    });
-    connect(notificationMenu, &QMenu::aboutToShow, this, [this, notificationMenu] {
-        refreshNotifications();
-        notificationMenu->clear();
-        auto *heading = notificationMenu->addAction(QStringLiteral("通知中心"));
-        heading->setEnabled(false);
-        notificationMenu->addSeparator();
-
-        const auto session = appContext.session();
-        Library::NotificationSnapshot snapshot;
-        const auto loaded = services.notificationService.load(session, snapshot);
-        if (!loaded.ok) {
-            statusBar()->showMessage("通知加载失败：" + loaded.message, 10000);
-            auto *failed = notificationMenu->addAction(loaded.message);
-            failed->setEnabled(false);
-            return;
-        }
-
-        for (const auto &notice : snapshot.publishedNotices) {
-            auto *action = notificationMenu->addAction(
-                QStringLiteral("图书馆公告 · %1").arg(notice.title));
-            const QString content = notice.content;
-            const QString title = notice.title;
-            connect(action, &QAction::triggered, this, [this, title, content] {
-                QMessageBox::information(this, title, content);
-            });
-        }
-
-        const bool individualLoans = session.role == Library::WorkerRole::Reader;
-        if (!snapshot.overdueLoans.isEmpty()) {
-            if (individualLoans) {
-                for (const auto &reminder : snapshot.overdueLoans) {
-                    auto *action = notificationMenu->addAction(
-                        QStringLiteral("已逾期 %1 天 · %2")
-                            .arg(reminder.overdueDays).arg(reminder.bookLabel));
-                    connect(action, &QAction::triggered, this, [this] {
-                        borrowPage->showLoans(2);
-                        showBorrowPage();
-                    });
-                }
-            } else {
-                auto *action = notificationMenu->addAction(
-                    QStringLiteral("逾期借阅：%1 条").arg(snapshot.overdueLoans.size()));
-                connect(action, &QAction::triggered, this, [this] {
-                    borrowPage->showLoans(2);
-                    showBorrowPage();
-                });
-            }
-        }
-        if (!snapshot.dueSoonLoans.isEmpty()) {
-            if (individualLoans) {
-                for (const auto &reminder : snapshot.dueSoonLoans) {
-                    auto *action = notificationMenu->addAction(
-                        QStringLiteral("即将到期 · %1 · %2")
-                            .arg(reminder.bookLabel,
-                                 reminder.dueDate.toString(QStringLiteral("yyyy-MM-dd"))));
-                    connect(action, &QAction::triggered, this, [this] {
-                        borrowPage->showLoans(4);
-                        showBorrowPage();
-                    });
-                }
-            } else {
-                auto *action = notificationMenu->addAction(
-                    QStringLiteral("7 天内到期：%1 条").arg(snapshot.dueSoonLoans.size()));
-                connect(action, &QAction::triggered, this, [this] {
-                    borrowPage->showLoans(4);
-                    showBorrowPage();
-                });
-            }
-        }
-
-        if (snapshot.totalCount() == 0) {
-            auto *empty = notificationMenu->addAction(QStringLiteral("暂无提醒"));
-            empty->setEnabled(false);
-        }
-    });
-    connect(noticesPage, &Library::Presentation::NoticesPage::noticesChanged,
-            this, &MainWindow::refreshNotifications);
-    connect(navigation, &QListWidget::currentRowChanged, this, &MainWindow::showPage);
-    connect(catalogPage, &Library::Presentation::BooksPage::bookSelected, this, [this](int bookId) {
-        const auto book = services.bookService.findBook(bookId);
-        detailPage->setReturnCategory(book ? book->category : QString());
-        if (!detailPage->showBook(bookId)) {
-            error(QStringLiteral("未找到该图书。"));
-            return;
-        }
-        mainContent->setCurrentWidget(detailPage);
-    });
-    connect(bookManagementPage, &Library::Presentation::BookPage::booksChanged, this, [this] {
-        refreshBooks();
-    });
-    connect(bookManagementPage, &Library::Presentation::BookPage::statusMessage, this,
-            [this](const QString &message) { statusBar()->showMessage(message, 5000); });
-    connect(kindPage, &Library::Presentation::KindPage::kindsChanged, this, [this] {
-        bookManagementPage->refreshKinds();
-        refreshBooks();
-    });
-    connect(kindPage, &Library::Presentation::KindPage::statusMessage, this,
-            [this](const QString &message) { statusBar()->showMessage(message, 5000); });
-    // 借阅服务在事务提交后刷新工作数据；主窗口只更新受影响页面。
-    connect(borrowPage, &Library::Presentation::BorrowPage::loansChanged, this, [this] {
-        refreshBooks();
-        refreshDashboard();
-    });
-    connect(borrowPage, &Library::Presentation::BorrowPage::reservationsChanged, this, [this] {
-        refreshNotifications();
-    });
-    connect(borrowPage, &Library::Presentation::BorrowPage::statusMessage, this,
-            [this](const QString &message) { statusBar()->showMessage(message, 5000); });
-    connect(borrowPage, &Library::Presentation::BorrowPage::auditRequested, this,
-            [this](const QString &action, const QString &detail) { audit(action, detail); });
-    connect(detailPage, &Library::Presentation::BookDetailPage::backRequested, this, [this] {
-        const auto category = detailPage->returnCategory();
-        if (!category.isEmpty()) {
-            catalogPage->setCategoryFilter(category);
-        }
-        navigation->setCurrentRow(2);
-        mainContent->setCurrentWidget(catalogPage);
-    });
-    connect(detailPage, &Library::Presentation::BookDetailPage::relatedBooksRequested, this,
-            [this](const QString &keyword) {
-        catalogPage->setSearchQuery(keyword);
-        navigation->setCurrentRow(2);
-    });
-    connect(detailPage, &Library::Presentation::BookDetailPage::borrowRequested, this,
-            [this](int bookId) {
-        const auto settingsResult = services.settingsService.reload();
-        if (!settingsResult.ok) {
-            error("系统设置读取失败：" + settingsResult.message);
-            return;
-        }
-        int readerId = appContext.session().userId;
-        if (appContext.session().role != Library::WorkerRole::Reader
-            && !services.authService.canManageBooks(appContext.session())) {
-            error(QStringLiteral("当前角色无权办理借阅。"));
-            return;
-        }
-        if (appContext.session().role != Library::WorkerRole::Reader) {
-            bool accepted = false;
-            readerId = QInputDialog::getInt(this, QStringLiteral("办理借阅"),
-                                            QStringLiteral("读者编号："), 1, 1,
-                                            999999, 1, &accepted);
-            if (!accepted) return;
-        }
-        // 借期来自“系统设置”，不再硬编码 30 天。
-        const auto dueDate = QDate::currentDate().addDays(services.loanService.rules().loanDays);
-        const auto confirmation = QMessageBox::question(
-            this, QStringLiteral("确认借阅"),
-            QStringLiteral("预计归还日期：%1\n确认办理借阅？")
-                .arg(dueDate.toString(QStringLiteral("yyyy-MM-dd"))));
-        if (confirmation != QMessageBox::Yes) return;
-        const auto result = borrowPage->borrow(readerId, bookId);
-        if (!result.ok) {
-            error(result.message);
-            return;
-        }
-        statusBar()->showMessage(result.message, 5000);
-        catalogPage->refresh();
-        detailPage->showBook(bookId);
-    });
-    connect(detailPage, &Library::Presentation::BookDetailPage::reserveRequested, this,
-            [this](int bookId) {
-        const auto session = appContext.session();
-        if (session.role != Library::WorkerRole::Reader
-            && !services.authService.canManageBooks(session)) {
-            error(QStringLiteral("当前角色无权办理预约。"));
-            return;
-        }
-        int readerId = session.userId;
-        if (session.role != Library::WorkerRole::Reader) {
-            bool accepted = false;
-            readerId = QInputDialog::getInt(this, QStringLiteral("办理预约"),
-                                            QStringLiteral("读者编号："), 1, 1,
-                                            999999, 1, &accepted);
-            if (!accepted) {
-                return;
-            }
-        }
-        const auto result = borrowPage->reserve(readerId, bookId);
-        if (!result.ok) {
-            error(result.message);
-            return;
-        }
-        detailPage->showBook(bookId);
-    });
-
-    pages->addWidget(p);
-    connect(changePassword, &QAction::triggered, this, &MainWindow::changeOwnPassword);
-    connect(logout, &QAction::triggered, this, &MainWindow::logout);
-    navigation->setCurrentRow(0);
-}
+// MainWindow::buildMainPage() 与视觉稿框架实现见 mainwindow_shell.cpp
 
 void MainWindow::showPage(int index)
 {
@@ -656,6 +197,12 @@ DashboardPage *MainWindow::createDashboardPage()
         statusBar()->showMessage("首页数据加载失败：" + loaded.message, 10000);
     }
     auto *page = new DashboardPage(appContext.session(), snapshot);
+    // 趋势图与最新借阅记录使用应用层借阅读模型，页面不写 SQL、不编造数据。
+    Library::Application::BorrowQuery loanQuery;
+    loanQuery.today = QDate::currentDate();
+    const auto loanViews = services.loanService.searchLoans(appContext.session(), loanQuery);
+    if (loanViews.ok) page->setLoanViews(loanViews.items);
+    connect(page, &DashboardPage::bookDrawerRequested, this, &MainWindow::showBookDrawer);
     connect(page, &DashboardPage::catalogRequested, this, [this](const QString &query) {
         catalogPage->setSearchQuery(query);
         navigation->setCurrentRow(2);
@@ -699,6 +246,11 @@ void MainWindow::refreshDashboard()
         const auto loaded = services.dashboardService.load(appContext.session(), snapshot);
         if (loaded.ok) {
             dashboardPage->setData(snapshot);
+            Library::Application::BorrowQuery loanQuery;
+            loanQuery.today = QDate::currentDate();
+            const auto loanViews = services.loanService.searchLoans(appContext.session(),
+                                                                    loanQuery);
+            if (loanViews.ok) dashboardPage->setLoanViews(loanViews.items);
         } else {
             statusBar()->showMessage("首页数据加载失败：" + loaded.message, 10000);
         }

@@ -1,4 +1,6 @@
 #include "presentation/pages/noticespage.h"
+#include "presentation/widgets/confirmdialog.h"
+#include "presentation/widgets/tablekit.h"
 
 #include "presentation/style/presentationstyle.h"
 
@@ -34,8 +36,8 @@ NoticesPage::NoticesPage(Application::NoticeApplicationService *service, QWidget
     Style::applyPageStyle(this);
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(20, 20, 20, 20);
-    root->setSpacing(16);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(14);
 
     root->addWidget(Style::makeHeader(
         QStringLiteral("公告管理"),
@@ -53,7 +55,9 @@ NoticesPage::NoticesPage(Application::NoticeApplicationService *service, QWidget
     table->verticalHeader()->setVisible(false);
     table->horizontalHeader()->setStretchLastSection(true);
     table->setMinimumHeight(200);
+    TableKit::apply(table);
     root->addWidget(table, 1);
+    TableKit::attachPager(root, table, 20);
 
     emptyHint = new QLabel(QStringLiteral("还没有公告，填写下方标题和内容后点「新增公告」。"));
     emptyHint->setObjectName(QStringLiteral("emptyHint"));
@@ -128,14 +132,16 @@ void NoticesPage::refresh()
         const auto &notice = notices.at(row);
         table->setItem(row, 0, new QTableWidgetItem(QString::number(notice.id)));
         table->setItem(row, 1, new QTableWidgetItem(notice.title));
-        table->setItem(row, 2, new QTableWidgetItem(
-            notice.published ? QStringLiteral("已发布") : QStringLiteral("已下架")));
+        TableKit::setBadge(table, row, 2,
+            notice.published ? StatusBadge::Tone::Ok : StatusBadge::Tone::Gray,
+            notice.published ? QStringLiteral("已发布") : QStringLiteral("已下架"));
         table->setItem(row, 3, new QTableWidgetItem(
             notice.createdAt.toString(QStringLiteral("yyyy-MM-dd HH:mm"))));
     }
 
     table->setVisible(!notices.isEmpty());
     emptyHint->setVisible(notices.isEmpty());
+    TableKit::sync(table);
 }
 
 void NoticesPage::addNotice()
@@ -199,10 +205,10 @@ void NoticesPage::removeNotice()
         return;
     }
 
-    if (QMessageBox::question(
+    if (!Library::Presentation::ConfirmDialog::ask(
             this, QStringLiteral("删除公告"),
-            QStringLiteral("确定删除这条公告吗？删除后读者端将不再显示。"))
-        != QMessageBox::Yes) {
+            QStringLiteral("确定删除这条公告吗？删除后读者端将不再显示。"),
+            QStringLiteral("确认删除"), true)) {
         return;
     }
 

@@ -1,46 +1,35 @@
 #ifndef LIBRARY_PRESENTATION_STATISTICSPAGE_H
 #define LIBRARY_PRESENTATION_STATISTICSPAGE_H
 
-// 队员 4：统计看板页面。
-// 顶部 7 个指标卡 + 借阅趋势柱状图 + 热门图书/分类榜。
-// 不依赖 Qt Charts，用 QPainter 自绘，避免给 CMake 增加额外模块。
+// 统计看板：7 张公共 StatCard + 五类自绘图表（折线×2 / 环形 / 横向条 / 纵向条）
+// + 排名明细表（统一分页 / 空态 / 失败态）+ 时间范围筛选。
+// 所有数据来自 StatisticsApplicationService，不编造、不写 SQL。
 
 #include "application/StatisticsApplicationService.h"
 #include "common/Session.h"
 
-#include <QDate>
-#include <QList>
-#include <QPair>
 #include <QWidget>
 
-class QComboBox;
-class QGridLayout;
+class QButtonGroup;
+class QFrame;
 class QLabel;
 class QTableWidget;
 
 namespace Library::Presentation {
 
-// 简单的月度/区间借阅趋势柱状图。
-class TrendChart final : public QWidget
-{
-public:
-    explicit TrendChart(QWidget *parent = nullptr);
-
-    void setData(const QList<QPair<QDate, int>> &data);
-
-protected:
-    void paintEvent(QPaintEvent *event) override;
-
-private:
-    QList<QPair<QDate, int>> points;
-};
+class StatCard;
+class LineChartWidget;
+class DonutChartWidget;
+class HBarChartWidget;
+class VBarChartWidget;
 
 class StatisticsPage final : public QWidget
 {
     Q_OBJECT
 
 public:
-    explicit StatisticsPage(Application::StatisticsApplicationService *service, QWidget *parent = nullptr);
+    explicit StatisticsPage(Application::StatisticsApplicationService *service,
+                            QWidget *parent = nullptr);
 
     void setSession(const Library::Session &session);
 
@@ -48,19 +37,34 @@ public slots:
     void refresh();
 
 private:
-    QLabel *addCard(QGridLayout *grid, int column, const QString &title);
+    void applyRange(int days);
     void fillTable(QTableWidget *table, const QList<QPair<QString, int>> &rows);
+    void applyDailyTrend(const QList<QPair<QDate, int>> &items);
+    void applyCategories(const QList<QPair<QString, int>> &items, double rangeTotal);
+    void applyTopBooks(const QList<QPair<QString, int>> &items);
+    void showFailure(const QString &message);
 
     Application::StatisticsApplicationService *service = nullptr;
     Library::Session session;
+    int rangeDays = 30;
+
     QLabel *statusLabel = nullptr;
-    QComboBox *rangeBox = nullptr;
-    TrendChart *chart = nullptr;
+    QButtonGroup *rangeGroup = nullptr;
+    StatCard *cards[7] = {};
+
+    LineChartWidget *trendChart = nullptr;
+    LineChartWidget *cumulativeChart = nullptr;
+    DonutChartWidget *categoryChart = nullptr;
+    HBarChartWidget *topBooksChart = nullptr;
+    VBarChartWidget *recentChart = nullptr;
+    QFrame *trendCard = nullptr;
+    QFrame *categoryCard = nullptr;
+    QFrame *topBooksCard = nullptr;
+    QFrame *recentCard = nullptr;
+    QFrame *cumulativeCard = nullptr;
+
     QTableWidget *topBooksTable = nullptr;
     QTableWidget *topCategoriesTable = nullptr;
-    QLabel *topBooksHint = nullptr;
-    QLabel *topCategoriesHint = nullptr;
-    QLabel *values[7] = {};
 };
 
 } // namespace Library::Presentation

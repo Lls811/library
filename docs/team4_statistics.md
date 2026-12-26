@@ -18,7 +18,7 @@
 | `src/team4_statistics/informationservice.cpp` | 系统设置读写与校验（`QSettings` 持久化） |
 | `include/team4_statistics/settingspage.h` | 系统设置页面 |
 | `src/team4_statistics/settingspage.cpp` | 设置表单、保存/还原 |
-| `tests/team4_statistics/statistics_test.cpp` | Qt Test 单元测试（4 个用例） |
+| `tests/team4_statistics/statistics_test.cpp` | Qt Test 单元测试（5 个用例） |
 | `sql/team4_statistics.sql` | `system_settings` / `notices` / `audit_logs` 建表 |
 
 ## 三、功能说明
@@ -67,9 +67,10 @@ ctest --test-dir build -R team4 --output-on-failure
 用例覆盖：
 
 1. `summaryCounts`：7 项汇总数字；
-2. `topBooksOrdering`：热门图书排序与并列处理；
-3. `topCategories`：分类聚合；
-4. `dailyBorrowsFillsMissingDays`：趋势按天补 0。
+2. `summaryExcludesArchivedBooks`：已下架图书不计入馆藏统计；
+3. `topBooksOrdering`：热门图书排序与并列处理；
+4. `topCategories`：分类聚合；
+5. `dailyBorrowsFillsMissingDays`：趋势按天补 0。
 
 ## 六、截图
 
@@ -80,10 +81,12 @@ ctest --test-dir build -R team4 --output-on-failure
 
 ## 七、已知问题 / 后续可做
 
-1. 系统设置目前存 `QSettings`，未入 `system_settings` 表（接入方式见 `INTEGRATION.md` 第六节）；
-2. 公告、操作日志的界面未实现，`notices` / `audit_logs` 表已建好，可作为加分项；
-3. 趋势图用 `QPainter` 自绘，没有引入 Qt Charts，避免增加 CMake 依赖；
-4. 统计页在管理员/馆员登录时显示，普通读者不显示（权限由 `Session::canViewStatistics()` 控制）。
+1. 系统设置、公告和操作日志目前用 `QSettings` 持久化，未接入 `system_settings` / `notices` / `audit_logs` 表；三张表的 SQL 脚本已准备好（接入方式见 `INTEGRATION.md` 第六节）；
+2. 公告管理端已有增删改、上架/下架，但读者端公告展示入口尚未接入；
+3. 操作日志当前记录登录、退出和借阅相关操作（借书、还书、续借、预约、取消预约），图书维护、密码修改等操作尚未全部接入；
+4. 趋势图用 `QPainter` 自绘，没有引入 Qt Charts，避免增加 CMake 依赖；
+5. 统计页在管理员、馆员和统计员登录时显示，普通读者不显示（权限由 `Session::canViewStatistics()` 控制）；
+6. 系统设置、公告管理、操作日志入口仅管理员可见（`Session::canManageWorkers()`）。
 
 ## 八、交接说明
 
@@ -103,12 +106,14 @@ ctest --test-dir build -R team4 --output-on-failure
 - 公告的新增、修改、删除、上架/下架；
 - 列表显示编号、标题、状态、发布时间；
 - 公告保存在 `QSettings` 的 JSON 数组里，重启不丢；
-- 普通读者不可见（页签按 `canManageWorkers()` 控制）。
+- 仅管理员可见（页签按 `canManageWorkers()` 控制）；
+- 目前只有管理端页面，读者端公告展示尚未接入。
 
 ### 操作日志（AuditPage）
 
 - 表格显示时间、操作人、操作、详情，支持关键字过滤和清空；
-- 由 `MainWindow::audit()` 在登录、退出、新增图书、借书、还书后写入；
+- 登录、退出由 `MainWindow::login()` / `logout()` 调用 `audit()` 写入；
+- 借书、还书、续借、预约、取消预约由借阅页发出 `auditRequested` 信号，MainWindow 接收后写入；
 - 只保留最近 500 条，`QSettings` 持久化；
 - 用于答辩时演示“谁在什么时候做了什么”。
 
@@ -119,6 +124,6 @@ ctest --test-dir build -R team4 --output-on-failure
 
 ### 权限
 
-- 公告管理、操作日志：仅管理员/馆员（`canManageWorkers()`）可见；
+- 公告管理、操作日志：仅管理员（`canManageWorkers()`）可见；
 - 统计看板：非普通读者（`canViewStatistics()`）可见；
 - 系统设置：仅管理员。

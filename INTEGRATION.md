@@ -154,14 +154,10 @@ include 区：
 // logout()：appContext.logout(); 之前
     audit(QStringLiteral("退出登录"), appContext.session().username);
 
-// addBook()：books.append(...) 之后
-    audit(QStringLiteral("新增图书"), title.trimmed());
-
-// borrowBook()：--book->available; 之后
-    audit(QStringLiteral("借书"), readerName(readerId) + " -> " + bookTitle(bookId));
-
-// returnBook()：恢复库存之后
-    audit(QStringLiteral("还书"), readerName(loan->readerId) + " -> " + bookTitle(loan->bookId));
+// 借阅页发出 auditRequested 信号后，由 MainWindow 转给 audit()。
+// 当前借阅页覆盖：借书、还书、续借、预约、取消预约。
+connect(borrowPage, &Library::Team2::BorrowPage::auditRequested, this,
+        [this](const QString &action, const QString &detail) { audit(action, detail); });
 
 // 文件末尾新增
 void MainWindow::audit(const QString &action, const QString &detail)
@@ -169,6 +165,8 @@ void MainWindow::audit(const QString &action, const QString &detail)
     auditLogService.record(appContext.session().displayName, action, detail);
 }
 ```
+
+> 说明：当前代码没有接入“新增图书/修改图书”等维护操作的审计钩子；如果后续补，可沿用同一个 `audit()` 入口。
 
 ## 五、构建与验证
 
@@ -183,7 +181,7 @@ ctest --test-dir build -R team4 --output-on-failure
 1. **统计看板**：7 个数字与图书/借阅数据一致，借书后刷新会变；
 2. **系统设置**：改借阅期限保存，重启后仍在；
 3. **公告管理**：新增/修改/下架/删除；
-4. **操作日志**：能看到登录、借书、还书、新增图书的记录；
+4. **操作日志**：能看到登录、退出、借书、还书、续借、预约、取消预约的记录；
 5. 用数据库中初始化的 `reader/123456` 登录，确认管理和统计页面按当前角色权限隐藏，首页与图书目录仍可访问；首次登录后修改密码。
 
 ## 六、存储说明

@@ -2,6 +2,26 @@
 
 #include <QStatusBar>
 
+void MainWindow::refreshCategorySources()
+{
+    // 分类注入与"图书列表是否查得出来"解耦：图书查询失败时不能连带把
+    // 新增/启用的分类从目录筛选里抹掉，否则看起来就像"新增分类失效"。
+    if (catalogPage) {
+        const auto kinds = services.bookService.queryKinds(true);
+        if (kinds.ok) {
+            QStringList names;
+            names.reserve(kinds.items.size());
+            for (const auto &kind : kinds.items) names.append(kind.name);
+            catalogPage->setCategories(names);
+        } else {
+            statusBar()->showMessage("分类数据刷新失败：" + kinds.message, 10000);
+        }
+    }
+    if (bookManagementPage) {
+        bookManagementPage->refreshKinds();
+    }
+}
+
 void MainWindow::refreshBooks()
 {
     const auto books = services.bookService.searchAllBooks();
@@ -11,11 +31,10 @@ void MainWindow::refreshBooks()
         if (catalogPage) catalogPage->setBooks(books.items);
         if (detailPage) detailPage->setBooks(books.items);
     }
-    if (bookManagementPage) {
-        bookManagementPage->refresh();
-    }
-    if (kindPage) {
-        kindPage->refresh();
-    }
+    // kinds 表是分类的唯一真相；把启用但暂无图书的分类也送进目录筛选器，
+    // 新增/启用分类后本客户端与其它客户端都能立即看到。
+    refreshCategorySources();
+    if (bookManagementPage) bookManagementPage->refresh();
+    if (kindPage) kindPage->refresh();
     refreshDashboard();
 }

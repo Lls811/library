@@ -16,12 +16,13 @@
 ## 2. 图书与分类
 
 - **浏览**：目录支持分类、书名/作者/出版社/ISBN、可借/下架筛选；详情展示元数据、数据库封面、可借状态、借阅/预约入口。封面由 `BookCover` 公共控件从 `Book.coverData` 渲染，无封面时显示占位。
-- **管理**：`BookPage` 支持新增、编辑、下架/恢复、删除前的表单校验；编辑框可选择/清除封面图片并预览，图片压缩后写入 `books.cover_data`（`cover_path` 只存文件名），多客户端看到同一张封面；`KindPage` 支持分类新增、编辑、启停、删除。
+- **管理**：`BookPage` 支持新增、编辑、下架/恢复、删除前的表单校验；编辑框可选择/清除封面图片并预览，图片压缩后写入 `books.cover_data`（`cover_path` 只存文件名），多客户端看到同一张封面；`KindPage` 支持分类新增、编辑、启停、删除：主操作按钮为「保存分类」，清空输入的按钮明确叫「清空表单」（不会写库），新增成功后保持「新增分类」模式并清空表单，编码/名称重复或无权管理时弹出明确原因，不会表现为「点了保存没反应」。
 - **封面格式**：文件选择器的过滤器与提示由 `QImageReader::supportedImageFormats()` 动态生成，只列出本机 Qt 真正能解码的格式（缺少 `qwebp` 插件时不列 WEBP，并提示另存为 PNG/JPG）；`BookCover::fromFile` 用 `QImageReader` 读取、处理 EXIF 旋转、等比缩放至 800×1200、透明铺白，优先编码为 Qt 内置的 PNG（>4 MB 时降级 JPEG 或缩小尺寸），入库前自检字节可解码，保证「能上传即可显示」。旧库仅存本地路径的封面在编辑时自动转码入库。
+- **分类生效链路**：新增分类在 `core` 版本行锁保护的事务中复核编码/名称唯一性并在编号撞车时重新分配 `max(id)+1`，成功后按名称读回真实编号。`MainWindow::refreshCategorySources()` 把 `queryKinds(true)` 注入目录筛选并刷新 `BookPage` 下拉，与图书查询成败解耦；登录/重新登录、切换到目录/图书管理/分类管理页、`kindsChanged` 信号、`core` 版本轮询都会调用它，因此重启或换账号后不会退回「只有 books 里旧分类」的状态，`BookPage` 的分类下拉/筛选框也随之刷新。分类写操作的无权限提示明确指向「分类/馆员」。
 - **规则**：书名/总量/分类校验；总量不能小于已借出册数；已有借阅或预约历史的图书不能物理删除；借空的图书可预约；分类改名同步关联图书；停用分类不能用于新增图书，但已有图书仍可编辑。
 - **授权**：图书/分类所有写操作要求 `canManageBooks`；未登录返回 `Unauthenticated`，读者等无权角色返回 `Forbidden`。
 - **错误与完整加载**：`BookApplicationService::searchBooks` 返回带 `totalItems` 的 `QueryResult`；`searchAllBooks` 用于目录/详情需要全量书目的场景；`summary()` 也返回 `QueryResult<StockSummary>`。
-- **测试**：`team1_book_service_test` 覆盖字段保存、分页/下架恢复、分类改名及冲突；`team1_books_test` 覆盖目录筛选、搜索、空状态、详情、借阅权限按钮与入库封面字节渲染，以及支持格式清单、不支持格式的报错提示、各格式上传渲染与透明图铺白。
+- **测试**：`team1_book_service_test` 覆盖字段保存、分页/下架恢复、分类改名及冲突；`team1_books_test` 覆盖目录筛选（含空分类出现在筛选器）、搜索、空状态、详情、借阅权限按钮与入库封面字节渲染，以及支持格式清单、不支持格式的报错提示、各格式上传渲染与透明图铺白；`page_widgets_test` 覆盖分类新增后保持新增模式、连续新增不覆盖、「清空表单」不写库且不存在误导性按钮、无权账号的禁用提示；`team1_book_service_test` 覆盖管理员被拒且提示含「分类/馆员」；真实 MySQL 集成测试覆盖分类写入→查询读回→重名拒绝→编号并发重分配，以及新增分类在 `queryKinds(true/false)`、`findKindByName`、`validate/addBook` 全链路可见。
 
 主要文件：`src/application/BookApplicationService.*`、`src/application/ports/Repositories.h`、`src/infrastructure/repositories/MySqlBookRepository.*`、`src/presentation/pages/{bookspage,bookdetailpage,bookpage,kindpage}.*`。
 
@@ -29,8 +30,8 @@
 
 ### 3.1 操作与规则
 
-- **借书**：读者存在且启停/黑名单合法（应用层 `requireBorrowableReader` 与仓储事务双重拦截，借阅/预约/续借统一生效）；图书未下架且有库存；同一读者没有未归还的同一本书；有待取预约时必须由预约读者办理。成功后新增借阅记录、扣减库存、履约本人待取预约、递增版本。
-- **还书**：标记已归还并记录归还日期，库存恢复不超过总册数，按队列顺序把 `Waiting` 提升为 `Ready`；重复归还不会重复增加库存。
+- **借书**：读者存在且启停/黑名单合法（应用层 `requireBorrowableReader` 与仓储事务双重拦截，借阅/预约/续借统一生效）；图书未下架且有库存；同一读者没有未归还的同一本书；有待取预约时必须由预约读者办理。成功后新增借阅记录、按「总量 − 未归还借阅数」重算可借数、履约本人待取预约、递增版本。
+- **还书**：标记已归还并记录归还日期，按未归还借阅记录重算可借数（不再做 `available+1` 增量回调），按队列顺序把 `Waiting` 提升为 `Ready`；重复归还不会重复增加库存。借/还事务与图书编辑保存都以 `loans` 为唯一真相，历史库存漂移在首次借还或启动时自动纠正。
 - **续借**：已逾期、达到 `maxRenewals`、或存在其他读者排队（`Waiting`/`Ready`）时拒绝；通过后应还日期在原到期日上增加 `loanDays`，续借次数加一。
 - **预约/取消**：只有 `available == 0` 的图书允许预约；同一读者同一本书不能重复进行中预约；`Waiting → Ready → Fulfilled`，`Waiting/Ready` 可取消为 `Cancelled`；释放 `Ready` 或还书时按排队顺序补充可晋升名额。
 - **规则来源**：借阅期限、最大续借次数、每日逾期罚金来自 `SettingsApplicationService` 当前设置；规则通过 `IInformationService` 注入。

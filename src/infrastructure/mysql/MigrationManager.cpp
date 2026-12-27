@@ -267,6 +267,26 @@ bool MigrationManager::migrate(QSqlDatabase &database, QString &errorMessage) co
         if (!execute(statement)) return false;
     }
 
+    // 库存对账（可重入，放在所有提前 return 之前）：以 loans 中未归还记录为唯一真相
+    // 重算 books.available。旧版的 available±1 增量更新在人工改总量或历史数据漂移后
+    // 会让「总量与借阅情况对不上」，这里每次启动一次性纠正并通知其他客户端刷新。
+    {
+        QSqlQuery reconcile(database);
+        if (!reconcile.exec(QStringLiteral(
+                "UPDATE books b LEFT JOIN "
+                "(SELECT book_id, COUNT(*) AS active FROM loans WHERE returned=0 GROUP BY book_id) l "
+                "ON l.book_id=b.id "
+                "SET b.available = GREATEST(0, LEAST(b.total, b.total - COALESCE(l.active,0))) "
+                "WHERE b.available <> GREATEST(0, LEAST(b.total, b.total - COALESCE(l.active,0)))"))) {
+            setError(reconcile.lastError().text());
+            return false;
+        }
+        if (reconcile.numRowsAffected() > 0
+            && !execute("UPDATE data_revisions SET revision=revision+1 WHERE domain='core'")) {
+            return false;
+        }
+    }
+
     // 首次安装/旧库升级时确保存在一个初始超级管理员（权限类别仍为管理员）。
     {
         QSqlQuery superCount(database);

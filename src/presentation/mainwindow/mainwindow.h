@@ -57,6 +57,8 @@ private slots:
     void logout();
     void changeOwnPassword();
     void refreshBooks();
+    // kinds 表是分类的唯一真相；目录筛选/图书管理下拉/分类表格都从这里取数据源。
+    void refreshCategorySources();
     void refreshLoans();
     void refreshDashboard();
     void refreshNotifications();

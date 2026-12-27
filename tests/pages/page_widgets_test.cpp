@@ -1,8 +1,10 @@
 #include "presentation/pages/dashboardpage.h"
+#include "presentation/pages/kindpage.h"
 #include "presentation/pages/readermanagementpage.h"
 #include "presentation/pages/workermanagementpage.h"
 #include "presentation/widgets/tablekit.h"
 #include "application/AuthApplicationService.h"
+#include "application/BookApplicationService.h"
 #include "application/UserApplicationService.h"
 #include "tests/support/inmemorystore.h"
 
@@ -26,6 +28,8 @@ private slots:
     void workerManagementRefreshesPersistedPersonnelChanges();
     void workerManagementLimitsAdministratorEditing();
     void noticeBarAutoHidesAndNewMessageResetsTimer();
+    void kindPageCreatesKindsAndStaysInCreateMode();
+    void kindPageExplainsWhenManagementIsDisabled();
 };
 
 void PageWidgetsTest::dashboardUsesCurrentRole()
@@ -268,6 +272,98 @@ void PageWidgetsTest::noticeBarAutoHidesAndNewMessageResetsTimer()
     QCOMPARE(label.text(), QStringLiteral("第二条"));
     QTest::qWait(200);
     QVERIFY(label.isHidden());
+}
+
+void PageWidgetsTest::kindPageCreatesKindsAndStaysInCreateMode()
+{
+    using namespace Library;
+    InMemoryStore store;
+    store.kinds.append({1, QStringLiteral("LEGACY-1"), QStringLiteral("计算机"), {}, true});
+    Application::AuthApplicationService auth(store);
+    Application::BookApplicationService service(store, store, auth);
+    Session librarian;
+    librarian.authenticated = true;
+    librarian.userId = 10001;
+    librarian.role = WorkerRole::Librarian;
+
+    Presentation::KindPage page(service);
+    page.setSession(librarian);
+    page.setManagementEnabled(true);
+    page.refresh();
+
+    const auto edits = page.findChildren<QLineEdit *>();
+    QCOMPARE(edits.size(), 3);
+    QPushButton *save = nullptr;
+    for (auto *button : page.findChildren<QPushButton *>()) {
+        if (button->text() == QStringLiteral("保存分类")) save = button;
+    }
+    QVERIFY(save != nullptr);
+    QVERIFY(save->isEnabled());
+    auto *table = page.findChild<QTableWidget *>();
+    QVERIFY(table != nullptr);
+    QCOMPARE(table->rowCount(), 1);
+
+    edits[0]->setText(QStringLiteral("ART"));
+    edits[1]->setText(QStringLiteral("艺术"));
+    save->click();
+    QCOMPARE(store.kinds.size(), 2);
+    QCOMPARE(store.kinds.last().code, QStringLiteral("ART"));
+    QCOMPARE(store.kinds.last().name, QStringLiteral("艺术"));
+    QCOMPARE(table->rowCount(), 2);
+    // 成功后必须仍在"新增分类"模式，否则第二次保存会变成编辑第一条。
+    QVERIFY(edits[0]->text().isEmpty());
+    QVERIFY(edits[1]->text().isEmpty());
+    QVERIFY(page.findChild<QLabel *>() != nullptr);
+
+    edits[0]->setText(QStringLiteral("HIS"));
+    edits[1]->setText(QStringLiteral("历史"));
+    save->click();
+    QCOMPARE(store.kinds.size(), 3);
+    QCOMPARE(store.kinds.at(1).name, QStringLiteral("艺术"));
+    QCOMPARE(store.kinds.at(2).name, QStringLiteral("历史"));
+    QCOMPARE(table->rowCount(), 3);
+
+    // 表现层回归：清空表单的按钮不能再叫"新建分类"，否则会被当成提交按钮，
+    // 点完输入被清空、分类表不变，用户会误判"新增分类失效"。
+    QPushButton *clear = nullptr;
+    bool misleadingButton = false;
+    for (auto *button : page.findChildren<QPushButton *>()) {
+        if (button->text() == QStringLiteral("清空表单")) clear = button;
+        if (button->text() == QStringLiteral("新建分类")) misleadingButton = true;
+    }
+    QVERIFY(clear != nullptr);
+    QVERIFY(!misleadingButton);
+    edits[0]->setText(QStringLiteral("TMP"));
+    edits[1]->setText(QStringLiteral("临时分类"));
+    clear->click();
+    QCOMPARE(store.kinds.size(), 3); // 清空表单绝不写库
+    QVERIFY(edits[0]->text().isEmpty());
+    QVERIFY(edits[1]->text().isEmpty());
+}
+
+void PageWidgetsTest::kindPageExplainsWhenManagementIsDisabled()
+{
+    using namespace Library;
+    InMemoryStore store;
+    Application::AuthApplicationService auth(store);
+    Application::BookApplicationService service(store, store, auth);
+    Presentation::KindPage page(service);
+    page.setManagementEnabled(false);
+
+    for (auto *edit : page.findChildren<QLineEdit *>()) QVERIFY(!edit->isEnabled());
+    bool saveFound = false;
+    for (auto *button : page.findChildren<QPushButton *>()) {
+        if (button->text() == QStringLiteral("保存分类")) {
+            saveFound = true;
+            QVERIFY(!button->isEnabled());
+        }
+    }
+    QVERIFY(saveFound);
+    bool hintFound = false;
+    for (auto *label : page.findChildren<QLabel *>()) {
+        if (label->text().contains(QStringLiteral("无权管理分类"))) hintFound = true;
+    }
+    QVERIFY(hintFound);
 }
 
 QTEST_MAIN(PageWidgetsTest)

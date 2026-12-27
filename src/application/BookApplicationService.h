@@ -65,6 +65,7 @@ private:
     int nextKindId() const;
     OperationResult validate(const Book &book, bool isNew) const;
     OperationResult requireBookManager(const Session &actor) const;
+    OperationResult requireKindManager(const Session &actor) const;
     IBookRepository &books;
     IKindRepository &kinds;
     const IAuthorizationService &authorization;

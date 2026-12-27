@@ -96,7 +96,7 @@ erDiagram
 - `CREATE TABLE IF NOT EXISTS` 创建核心业务表、账号/角色权限表、系统设置/公告/日志表和 `data_revisions`；
 - 为旧库补齐图书详情列、`archived`、`cover_data`、`loans.renew_count` 等字段；封面图片在图书管理页选择后压缩（≤800×1200、≤4 MB，优先 Qt 内置 PNG 编码）随图书记录写入本地数据库，目录/详情/工作台/详情抽屉统一读取该字节渲染；
 - 检查并补齐借阅/预约外键；旧库中存在指向不存在读者或图书的孤立记录时迁移会失败并返回数据库错误，需要先备份和修复数据；
-- 将旧库中尚未登记的非空图书分类导入 `kinds`，并初始化角色/权限目录与数据版本行；
+- 将旧库中尚未登记的非空图书分类导入 `kinds`，并初始化角色/权限目录与数据版本行；每次启动还会对账库存（以未归还借阅记录重算 `books.available`），有修正时递增 `core` 版本；
 - 补齐 `workers.is_super_admin` 列；旧库统计员账号转为馆员并移除 `statistician` 角色及其权限映射；管理员权限收紧为人员/系统管理与统计查看，馆员保留图书/读者/借阅权限；
 - 首次安装/旧库升级时确保存在初始超级管理员：已有管理员则提升其中一个（优先 `admin`）为 `is_super_admin=1`，否则自动创建 `admin/admin`（角色 `administrator`、超级管理员标记）并写入系统管理员资料。
 
@@ -108,7 +108,8 @@ erDiagram
 
 - 图书/分类新增、编辑、删除、下架/恢复，借阅、归还、续借、预约/取消，读者/馆员资料与密码修改都在对应仓储事务中执行。
 - 借阅事务会在锁保护下检查读者状态、图书库存/下架状态、重复借阅、待取预约归属等，再同时更新库存、借阅记录、预约状态和版本号；任何一步失败由 `DatabaseTransaction` 回滚。
-- 核心业务写入会锁定 `data_revisions` 的 `core` 行，在同一事务中完成记录写入和版本递增；编辑/删除已有图书、分类、读者、馆员时还会比对读取时的原始记录，若被其他客户端修改则返回冲突。
+- **库存唯一真相**：`books.available` 不再用 ±1 增量累计，而是每次借/还事务内按 `total − loans 中 returned=0 的条数` 重算（限制在 `[0,total]`）；`MySqlBookRepository::save` 编辑图书时也用真实未归还数计算，避免 `total−available` 反推把历史漂移固化。启动迁移另有一次可重入对账，纠正旧库漂移并递增 `core` 版本通知其他客户端。
+- 核心业务写入会锁定 `data_revisions` 的 `core` 行，在同一事务中完成记录写入和版本递增；编辑/删除已有图书、分类、读者、馆员时还会比对读取时的原始记录，若被其他客户端修改则返回冲突。分类新增在该事务内复核主键/编码/名称唯一性（撞车时重新分配编号、重名返回中文 `Conflict`），`description` 的 null `QString` 统一转为空串以符合 `NOT NULL` 约束。
 - 系统设置、公告、操作日志分别递增 `settings`、`notices`、`audit` 版本号，不与核心借阅行共用同一个版本锁。
 - `MySqlLoanRepository` 的 `borrow/returnBook/renew/reserve/cancel` 在领域失败场景返回明确错误码（如 `NotFound`、`Conflict`、`Validation`、`Forbidden`、`Unavailable`、`Persistence`）。
 
@@ -143,4 +144,4 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-`tests/database/connection_settings_test.cpp` 覆盖配置保存/读取/加密/覆盖/清除，不需要真实数据库；`tests/database/mysql_connection_test.cpp` 在 `initTestCase` 中把应用身份对齐桌面程序（QtTest 默认用 `qttest`，会读到另一个配置目录），因此能读取向导保存的同一份凭据，数据库不可用时才跳过。当前覆盖初始化、连接、`data_revisions` 读取、图书/读者仓储读取、管理员统计查询，以及事务内 `books.cover_data` 二进制 BLOB 写入 → 仓储/应用层读回后回滚（不留下数据）的往返验证。真实 MySQL 的完整事务冲突、回滚和迁移回归仍需在部署环境按发布检查表补充验证。
+`tests/database/connection_settings_test.cpp` 覆盖配置保存/读取/加密/覆盖/清除，不需要真实数据库；`tests/database/mysql_connection_test.cpp` 在 `initTestCase` 中把应用身份对齐桌面程序（QtTest 默认用 `qttest`，会读到另一个配置目录），因此能读取向导保存的同一份凭据，数据库不可用时才跳过。当前覆盖初始化、连接、`data_revisions` 读取、图书/读者仓储读取、管理员统计查询，以及事务内 `books.cover_data` 二进制 BLOB 写入 → 仓储/应用层读回后回滚（不留下数据）的往返验证；另有启动对账一致性、真实借/还后 `total − available == 未归还借阅数`、历史漂移自愈三个用例，借还用例用守卫对象清理现场。真实 MySQL 的完整事务冲突、回滚和迁移回归仍需在部署环境按发布检查表补充验证。

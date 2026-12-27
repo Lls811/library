@@ -19,6 +19,9 @@ class BooksPage final : public QWidget
 public:
     explicit BooksPage(const QList<Book> &books, QWidget *parent = nullptr);
     void setBooks(const QList<Book> &books);
+    // 分类表里已启用但还没有图书的分类也要出现在目录筛选下拉框中，
+    // 否则刚新增的分类在读者端"看不到"，会被误判为新增没有生效。
+    void setCategories(const QStringList &categories);
     void refresh();
     void setCategoryFilter(const QString &category);
     void setSearchQuery(const QString &query);
@@ -28,6 +31,7 @@ signals:
 
 private:
     QList<Book> books;
+    QStringList registeredCategories;
     QLineEdit *searchEdit = nullptr;
     QComboBox *categoryFilter = nullptr;
     QComboBox *availabilityFilter = nullptr;

@@ -183,9 +183,11 @@ if(BUILD_TESTING)
         src/presentation/pages/borrowpage.cpp src/presentation/pages/borrowpage.h)
     add_library_test(page_widgets_test tests/pages/page_widgets_test.cpp
         src/presentation/pages/dashboardpage.cpp
+        src/presentation/pages/kindpage.cpp
         src/presentation/pages/readermanagementpage.cpp
         src/presentation/pages/workermanagementpage.cpp
         src/presentation/pages/dashboardpage.h
+        src/presentation/pages/kindpage.h
         src/presentation/pages/readermanagementpage.h
         src/presentation/pages/workermanagementpage.h)
     set_tests_properties(team1_books_test team2_borrow_page_test page_widgets_test PROPERTIES

@@ -112,7 +112,16 @@ OperationResult MySqlBookRepository::save(const Book &book, bool isNew, const Bo
             return failure(QStringLiteral("图书记录已被其他客户端修改，请刷新后重试。"),
                            ErrorCode::Conflict);
         }
-        const int borrowed = current.value(3).toInt() - current.value(4).toInt();
+        // 已借出册数必须从借阅记录统计；用 total-available 反推会把历史库存漂移固化进新记录。
+        QSqlQuery activeLoans(*db());
+        activeLoans.prepare(QStringLiteral(
+            "SELECT COUNT(*) FROM loans WHERE book_id=? AND returned=0"));
+        activeLoans.addBindValue(book.id);
+        if (!activeLoans.exec() || !activeLoans.next()) {
+            return failure(activeLoans.lastError().text());
+        }
+        const int borrowed = activeLoans.value(0).toInt();
+        activeLoans.finish();
         if (book.total < borrowed) {
             return failure(QStringLiteral("总量不能小于数据库中已借出的 %1 册。").arg(borrowed),
                            ErrorCode::Validation);
@@ -277,11 +286,49 @@ OperationResult MySqlKindRepository::findByName(const QString &name, Kind &kind,
 OperationResult MySqlKindRepository::save(const Kind &kind, const QString &oldName, const Kind *expected)
 {
     if (const auto ready = checkReady(); !ready.ok) return ready;
-    const bool isNew = oldName.isEmpty();
-    if (!isNew && !expected) return failure(QStringLiteral("更新分类时必须提供原始记录。"), ErrorCode::Validation);
+    // 新增/编辑由调用方是否提供原始记录决定，不能靠 oldName 是否为空推断：
+    // oldName 只用于改名时同步 books.category，与"是不是新增"无关。
+    const bool isNew = (expected == nullptr);
+    if (isNew && !oldName.isEmpty()) {
+        return failure(QStringLiteral("更新分类时必须提供原始记录。"), ErrorCode::Validation);
+    }
     QString error;
     DatabaseTransaction transaction(*db());
     if (!transaction.started() || !lockCoreRevision(error)) return failure(error);
+    int insertId = kind.id;
+    if (isNew) {
+        // 编号由应用层的 max(id)+1 预估，两个客户端同时新增时会撞主键。
+        // 核心版本行锁已经把写事务串行化，这里在事务内复核并重新分配空闲编号。
+        QSqlQuery exists(*db());
+        exists.prepare(QStringLiteral("SELECT 1 FROM kinds WHERE id=?"));
+        exists.addBindValue(insertId);
+        if (!exists.exec()) return failure(exists.lastError().text());
+        if (exists.next()) {
+            QSqlQuery nextId(*db());
+            if (!nextId.exec(QStringLiteral("SELECT COALESCE(MAX(id),0)+1 FROM kinds"))
+                || !nextId.next()) {
+                return failure(nextId.lastError().text());
+            }
+            insertId = nextId.value(0).toInt();
+            nextId.finish();
+        }
+        exists.finish();
+        // 唯一约束冲突给出可读的中文原因，而不是 MySQL 原始错误串。
+        QSqlQuery duplicate(*db());
+        duplicate.prepare(QStringLiteral(
+            "SELECT code,name FROM kinds WHERE LOWER(code)=LOWER(?) OR LOWER(name)=LOWER(?)"));
+        duplicate.addBindValue(kind.code);
+        duplicate.addBindValue(kind.name);
+        if (!duplicate.exec()) return failure(duplicate.lastError().text());
+        if (duplicate.next()) {
+            const QString usedCode = duplicate.value(0).toString();
+            return failure(usedCode.compare(kind.code, Qt::CaseInsensitive) == 0
+                    ? QStringLiteral("分类编码“%1”已被使用。").arg(kind.code)
+                    : QStringLiteral("分类名称“%1”已被使用。").arg(kind.name),
+                ErrorCode::Conflict);
+        }
+        duplicate.finish();
+    }
     if (!isNew) {
         QSqlQuery current(*db());
         current.prepare(QStringLiteral("SELECT code,name,description,enabled FROM kinds WHERE id=? FOR UPDATE"));
@@ -297,10 +344,11 @@ OperationResult MySqlKindRepository::save(const Kind &kind, const QString &oldNa
     QSqlQuery query(*db());
     query.prepare(isNew ? QStringLiteral("INSERT INTO kinds(id,code,name,description,enabled) VALUES(?,?,?,?,?)")
                         : QStringLiteral("UPDATE kinds SET code=?,name=?,description=?,enabled=? WHERE id=?"));
-    if (isNew) query.addBindValue(kind.id);
+    if (isNew) query.addBindValue(insertId);
     query.addBindValue(kind.code);
     query.addBindValue(kind.name);
-    query.addBindValue(kind.description);
+    // kinds.description 是 NOT NULL；null QString 会被 Qt 绑定成 SQL NULL，统一转成空串。
+    query.addBindValue(kind.description.isNull() ? QStringLiteral("") : kind.description);
     query.addBindValue(kind.enabled);
     if (!isNew) query.addBindValue(kind.id);
     if (!query.exec()) return failure(query.lastError().text());

@@ -697,6 +697,13 @@ void MainWindow::buildMainPage()
             }
             borrowPage->refresh();
         }
+        // 进入分类相关页面时无条件重查 kinds 表：不能只靠"恰好有人 emit kindsChanged"，
+        // 否则换页/重新登录/另一客户端新增分类后，下拉框会停留在旧的两项。
+        if (current == catalogPage || current == bookManagementPage || current == kindPage) {
+            refreshCategorySources();
+        }
+        if (current == bookManagementPage) bookManagementPage->refresh();
+        if (current == kindPage) kindPage->refresh();
         if (current == readerManagementPage) readerManagementPage->refresh();
         if (current == workerManagementPage) workerManagementPage->refresh();
         if (current == statisticsPage) statisticsPage->refresh();

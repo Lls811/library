@@ -108,6 +108,33 @@ private slots:
         QVERIFY(!result.ok);
         QCOMPARE(result.code, ErrorCode::Conflict);
     }
+
+    void kindManagementRejectsNonLibrarianWithClearReason()
+    {
+        // 应用层回归：分类操作与图书操作共用 manage_books 权限，但管理员账号
+        // 失败时必须明确说"分类/馆员"，否则无法判断为什么新增分类没有生效。
+        InMemoryStore store;
+        AuthApplicationService auth(store);
+        store.kinds.append({1, QStringLiteral("LEGACY-1"), QStringLiteral("计算机"), {}, true});
+        BookApplicationService service(store, store, auth);
+        Session admin = librarianSession();
+        admin.role = WorkerRole::Administrator;
+        admin.isSuperAdmin = true;
+        Kind candidate;
+        candidate.code = QStringLiteral("ART");
+        candidate.name = QStringLiteral("艺术");
+
+        const auto rejected = service.saveKind(admin, candidate);
+        QVERIFY(!rejected.ok);
+        QCOMPARE(rejected.code, ErrorCode::Forbidden);
+        QVERIFY2(rejected.message.contains(QStringLiteral("分类"))
+                     && rejected.message.contains(QStringLiteral("馆员")),
+                 qPrintable(rejected.message));
+        QCOMPARE(store.kinds.size(), 1);
+        const auto created = service.saveKind(librarianSession(), candidate);
+        QVERIFY2(created.ok, qPrintable(created.message));
+        QCOMPARE(store.kinds.size(), 2);
+    }
 };
 
 QTEST_GUILESS_MAIN(BookApplicationServiceTest)

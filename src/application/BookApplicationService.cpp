@@ -17,6 +17,14 @@ OperationResult BookApplicationService::requireBookManager(const Session &actor)
                              QStringLiteral("当前账号无权管理图书。"));
 }
 
+OperationResult BookApplicationService::requireKindManager(const Session &actor) const
+{
+    // 分类操作与图书操作共用 manage_books 权限，但失败原因要说清是"分类"，
+    // 否则管理员账号看到"无权管理图书"无法判断为什么分类保存不了。
+    return requirePermission(authorization.canManageBooks(actor), actor,
+                             QStringLiteral("当前账号无权管理分类，请使用馆员账号登录。"));
+}
+
 QueryResult<Book> BookApplicationService::filteredBooks(const BookQuery &query) const
 {
     QList<Book> all;
@@ -244,11 +252,13 @@ QueryResult<Kind> BookApplicationService::queryKinds(bool enabledOnly) const
 
 OperationResult BookApplicationService::saveKind(const Session &actor, const Kind &kind)
 {
-    if (const auto permitted = requireBookManager(actor); !permitted.ok) return permitted;
+    if (const auto permitted = requireKindManager(actor); !permitted.ok) return permitted;
     Kind candidate = kind;
     candidate.code = candidate.code.trimmed();
     candidate.name = candidate.name.trimmed();
     candidate.description = candidate.description.trimmed();
+    // QString 默认构造是 null（不是空串），直接绑定会写入 NULL 并被 NOT NULL 约束拒绝。
+    if (candidate.description.isNull()) candidate.description = QStringLiteral("");
     if (candidate.code.isEmpty()) return OperationResult::failure(QStringLiteral("分类编码不能为空。"), ErrorCode::Validation);
     if (candidate.name.isEmpty()) return OperationResult::failure(QStringLiteral("分类名称不能为空。"), ErrorCode::Validation);
     QList<Kind> all;
@@ -269,7 +279,10 @@ OperationResult BookApplicationService::saveKind(const Session &actor, const Kin
     if (isNew) {
         candidate.id = nextKindId();
         if (const auto saved = kinds.save(candidate, {}); !saved.ok) return saved;
-        return OperationResult::success(QStringLiteral("分类“%1”已新增，编号 %2。").arg(candidate.name).arg(candidate.id));
+        // 仓储可能在事务内因并发重新分配编号，按名称读回真实编号再反馈给用户。
+        if (const auto created = findKindByName(candidate.name)) candidate.id = created->id;
+        return OperationResult::success(QStringLiteral("分类“%1”已新增，编号 %2。")
+                                            .arg(candidate.name).arg(candidate.id));
     }
     const auto oldName = existing->name;
     if (const auto saved = kinds.save(candidate, oldName, &*existing); !saved.ok) return saved;
@@ -282,7 +295,7 @@ OperationResult BookApplicationService::saveKind(const Session &actor, const Kin
 
 OperationResult BookApplicationService::disableKind(const Session &actor, int kindId)
 {
-    if (const auto permitted = requireBookManager(actor); !permitted.ok) return permitted;
+    if (const auto permitted = requireKindManager(actor); !permitted.ok) return permitted;
     const auto existing = findKind(kindId);
     if (!existing) return OperationResult::failure(QStringLiteral("分类不存在，无法停用。"), ErrorCode::NotFound);
     if (!existing->enabled) return OperationResult::success(QStringLiteral("分类已经处于停用状态。"));
@@ -294,7 +307,7 @@ OperationResult BookApplicationService::disableKind(const Session &actor, int ki
 
 OperationResult BookApplicationService::enableKind(const Session &actor, int kindId)
 {
-    if (const auto permitted = requireBookManager(actor); !permitted.ok) return permitted;
+    if (const auto permitted = requireKindManager(actor); !permitted.ok) return permitted;
     const auto existing = findKind(kindId);
     if (!existing) return OperationResult::failure(QStringLiteral("分类不存在，无法启用。"), ErrorCode::NotFound);
     if (existing->enabled) return OperationResult::success(QStringLiteral("分类已经处于启用状态。"));
@@ -304,7 +317,7 @@ OperationResult BookApplicationService::enableKind(const Session &actor, int kin
 
 OperationResult BookApplicationService::removeKind(const Session &actor, int kindId)
 {
-    if (const auto permitted = requireBookManager(actor); !permitted.ok) return permitted;
+    if (const auto permitted = requireKindManager(actor); !permitted.ok) return permitted;
     const auto existing = findKind(kindId);
     if (!existing) return OperationResult::failure(QStringLiteral("分类不存在，无法删除。"), ErrorCode::NotFound);
     int count = 0;

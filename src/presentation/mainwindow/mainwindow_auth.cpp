@@ -68,6 +68,10 @@ void MainWindow::login()
     settingsPage->setSession(session);
     noticesPage->setSession(session);
     auditPage->setSession(session);
+    // 登录/重新登录必须重建分类数据源：buildMainPage() 首次构造目录页时
+    // 只拿到 books 里出现过的分类（演示库只有"计算机/文学"），kinds 表里
+    // 后续新增但没有图书的分类不会被注入，重启或换账号后看起来像"新增分类失效"。
+    refreshBooks();
     refreshLoans();
     refreshNotifications();
     // 进入主界面后恢复管理端最小尺寸，登录界面的自由缩放不影响固定栅格布局。

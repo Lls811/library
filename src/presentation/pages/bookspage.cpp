@@ -120,6 +120,12 @@ void BooksPage::setBooks(const QList<Book> &newBooks)
     refresh();
 }
 
+void BooksPage::setCategories(const QStringList &categories)
+{
+    registeredCategories = categories;
+    refresh();
+}
+
 void BooksPage::refresh()
 {
     const QString query = searchEdit->text().trimmed();
@@ -130,6 +136,9 @@ void BooksPage::refresh()
         if (!book.archived && !book.category.trimmed().isEmpty()) {
             categories.insert(book.category.trimmed());
         }
+    }
+    for (const auto &name : registeredCategories) {
+        if (!name.trimmed().isEmpty()) categories.insert(name.trimmed());
     }
     categoryFilter->blockSignals(true);
     categoryFilter->clear();

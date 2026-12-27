@@ -2,11 +2,33 @@
 
 #include "infrastructure/mysql/DatabaseTransaction.h"
 
+#include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariant>
 
 namespace Library::Infrastructure {
+namespace {
+
+// available 的唯一真相是 loans 中尚未归还的记录数，而不是在旧值上做 ±1 累加。
+// 增量式更新一旦遇到历史漂移、人工修改总量或并发重试，误差会被永久固化；
+// 每次借/还后重算即可自愈，并顺带修复旧库已有的不一致。
+bool syncBookAvailability(QSqlDatabase *database, int bookId, QString *error)
+{
+    QSqlQuery query(*database);
+    query.prepare(QStringLiteral(
+        "UPDATE books SET available = GREATEST(0, LEAST(total, total - "
+        "(SELECT COUNT(*) FROM loans WHERE book_id=? AND returned=0))) WHERE id=?"));
+    query.addBindValue(bookId);
+    query.addBindValue(bookId);
+    if (!query.exec()) {
+        if (error) *error = query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+} // namespace
 
 MySqlLoanRepository::MySqlLoanRepository(MySqlConnection &connection) : MySqlRepositoryBase(connection) {}
 MySqlReservationRepository::MySqlReservationRepository(MySqlConnection &connection) : MySqlRepositoryBase(connection) {}
@@ -144,6 +166,10 @@ OperationResult MySqlLoanRepository::borrow(
         setError(insertLoan.lastError().text());
         return OperationResult::failure(errorMessage, ErrorCode::Persistence);
     }
+    // 借阅记录落库后按「总量 - 未归还数」重算可借数，杜绝增量扣减累积误差。
+    if (QString error; !syncBookAvailability(db(), bookId, &error)) {
+        return OperationResult::failure(error, ErrorCode::Persistence);
+    }
 
     QSqlQuery fulfillReservation(*db());
     fulfillReservation.prepare("UPDATE reservations SET state=2,ready_date=NULL "
@@ -184,7 +210,7 @@ OperationResult MySqlLoanRepository::returnBook(
     }
 
     QSqlQuery book(*db());
-    book.prepare("SELECT total,available FROM books WHERE id=? FOR UPDATE");
+    book.prepare("SELECT total FROM books WHERE id=? FOR UPDATE");
     book.addBindValue(bookId);
     if (!book.exec()) {
         setError(book.lastError().text());
@@ -193,7 +219,6 @@ OperationResult MySqlLoanRepository::returnBook(
     if (!book.next()) {
         return OperationResult::failure(QStringLiteral("图书不存在。"), ErrorCode::NotFound);
     }
-    const int available = book.value(1).toInt();
     book.finish();
 
     QSqlQuery activeLoan(*db());
@@ -228,12 +253,10 @@ OperationResult MySqlLoanRepository::returnBook(
         return OperationResult::failure(QStringLiteral("借阅记录已被其他客户端处理，请刷新后重试。"), ErrorCode::Conflict);
     }
 
-    QSqlQuery updateBook(*db());
-    updateBook.prepare("UPDATE books SET available=LEAST(total,available+1) WHERE id=?");
-    updateBook.addBindValue(bookId);
-    if (!updateBook.exec()) {
-        setError(updateBook.lastError().text());
-        return OperationResult::failure(errorMessage, ErrorCode::Persistence);
+    // 归还后不再用 available+1 增量回调（旧库漂移时会被 LEAST(total,...) 截断而永远修不回来），
+    // 改为按未归还借阅记录重算：一次归还即可把历史误差一并纠正。
+    if (QString error; !syncBookAvailability(db(), bookId, &error)) {
+        return OperationResult::failure(error, ErrorCode::Persistence);
     }
 
     QSqlQuery readyCountQuery(*db());

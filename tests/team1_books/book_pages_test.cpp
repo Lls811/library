@@ -40,6 +40,22 @@ private slots:
         QCOMPARE(list->item(0)->data(Qt::UserRole).toInt(), 1);
     }
 
+    void newEmptyKindAppearsInCatalogFilter()
+    {
+        Book book{1, QStringLiteral("三体"), QStringLiteral("刘慈欣"), QStringLiteral("科幻"), 4, 2};
+        Library::Presentation::BooksPage page({book});
+        auto *filter = page.findChild<QComboBox *>(QStringLiteral("categoryFilter"));
+        QVERIFY(filter);
+        QCOMPARE(filter->count(), 2); // 全部分类 + 科幻
+
+        // 新增但暂无图书的分类也必须出现在筛选器里，否则读者端看不出分类已生效。
+        page.setCategories({QStringLiteral("科幻"), QStringLiteral("艺术")});
+        QVERIFY(filter->findText(QStringLiteral("艺术")) >= 0);
+        QCOMPARE(filter->count(), 3);
+        auto *list = page.findChild<QListWidget *>(QStringLiteral("bookCatalog"));
+        QCOMPARE(list->count(), 1); // 空分类不影响当前目录内容
+    }
+
     void archivedBooksAreNotShownInCatalogOrDetails()
     {
         Book book{1, QStringLiteral("已下架"), QStringLiteral("作者"),

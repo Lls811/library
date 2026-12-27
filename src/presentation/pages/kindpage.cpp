@@ -40,14 +40,19 @@ KindPage::KindPage(Application::BookApplicationService &kinds, QWidget *parent)
     auto *form = new QFormLayout(editor);
 
     codeEdit = new QLineEdit;
-    codeEdit->setPlaceholderText(QStringLiteral("如 CS，保存后不建议修改"));
+    codeEdit->setPlaceholderText(QStringLiteral("如 ART，保存后不建议修改"));
     nameEdit = new QLineEdit;
-    nameEdit->setPlaceholderText(QStringLiteral("如 计算机"));
+    // 示例不能与演示库里已有的分类重名，否则按提示填写必然触发"名称已被使用"。
+    nameEdit->setPlaceholderText(QStringLiteral("如 艺术"));
     descriptionEdit = new QLineEdit;
     descriptionEdit->setPlaceholderText(QStringLiteral("可选，显示在图书详情中"));
 
     saveButton = makeButton(QStringLiteral("保存分类"), QStringLiteral("primary"));
-    clearButton = makeButton(QStringLiteral("新建分类"));
+    saveButton->setToolTip(QStringLiteral("把上方编码与名称写入分类表；新增成功后可继续填写下一个分类"));
+    // 这个按钮只清空表单，不写入数据库。旧文案"新建分类"与"保存分类"并列时
+    // 很容易被当成提交按钮，点完输入被清空、表格不变，看起来就是"新增分类失效"。
+    clearButton = makeButton(QStringLiteral("清空表单"));
+    clearButton->setToolTip(QStringLiteral("清空输入并回到新增模式（不会保存）"));
     modeLabel = new QLabel;
     modeLabel->setObjectName(QStringLiteral("uiMuted"));
 
@@ -127,6 +132,7 @@ void KindPage::setManagementEnabled(bool enabled)
     for (QLineEdit *edit : edits) {
         edit->setEnabled(enabled);
     }
+    updateModeLabel();
     updateButtons();
 }
 
@@ -147,6 +153,18 @@ void KindPage::refresh()
     TableKit::sync(table);
     updateSummary();
     if (editingKindId > 0) {
+        // 分类可能已被其它客户端删除；找不到时回到新增模式，
+        // 避免 editingKindId 指向幽灵记录，导致之后点"保存分类"看起来毫无反应。
+        if (!kindService.findKind(editingKindId)) {
+            editingKindId = 0;
+            table->clearSelection();
+            codeEdit->clear();
+            nameEdit->clear();
+            descriptionEdit->clear();
+            updateModeLabel();
+            updateButtons();
+            return;
+        }
         selectKind(editingKindId);
     } else {
         updateModeLabel();
@@ -216,7 +234,7 @@ void KindPage::loadSelected()
 {
     if (table->selectionModel() == nullptr
         || table->selectionModel()->selectedRows().isEmpty()) {
-        return; //“新建分类”清空选中时不覆盖表单
+        return; //“清空表单”清空选中时不覆盖表单
     }
     const int row = table->currentRow();
     if (row < 0) {
@@ -255,9 +273,11 @@ void KindPage::clearForm()
 
 void KindPage::updateModeLabel()
 {
-    modeLabel->setText(editingKindId > 0
-                           ? QStringLiteral("编辑分类 #%1").arg(editingKindId)
-                           : QStringLiteral("新增分类"));
+    modeLabel->setText(!managementEnabled
+                           ? QStringLiteral("当前账号无权管理分类，请使用馆员账号登录")
+                           : editingKindId > 0
+                               ? QStringLiteral("编辑分类 #%1").arg(editingKindId)
+                               : QStringLiteral("新增分类"));
 }
 
 void KindPage::updateButtons()
@@ -287,16 +307,19 @@ void KindPage::saveKind()
         }
     }
 
+    const bool isNew = editingKindId <= 0;
     const auto result = kindService.saveKind(session, kind);
     showResult(result);
     if (!result.ok) {
         return;
     }
 
-    // 新增成功后由服务分配编号，按名称找回并选中新分类。
-    if (editingKindId <= 0) {
-        const auto created = kindService.findKindByName(kind.name.trimmed());
-        editingKindId = created ? created->id : 0;
+    if (isNew) {
+        // 新增成功后保持"新增分类"模式并清空表单：
+        // 旧实现把 editingKindId 设成新分类，模式悄悄切成"编辑分类 #N"，
+        // 用户接着填第二个分类时其实在改第一个，看起来就像"新增失效"。
+        editingKindId = 0;
+        clearForm();
     }
     refresh();
     emit kindsChanged();
@@ -370,6 +393,11 @@ void KindPage::showResult(const OperationResult &result)
     TableKit::notice(statusLabel, result.ok ? QStringLiteral("ok")
                                             : QStringLiteral("err"), result.message);
     emit statusMessage(result.message);
+    // 失败必须明确告知原因（编码/名称重复、无权管理、数据库不可用等）。
+    // 只靠会自动消失的提示条和 Toast，用户很容易误以为"点了保存没反应/新增分类失效"。
+    if (!result.ok) {
+        QMessageBox::warning(this, QStringLiteral("分类管理"), result.message);
+    }
 }
 
 bool KindPage::confirm(const QString &title, const QString &text)

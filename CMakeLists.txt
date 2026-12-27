@@ -7,10 +7,11 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Widgets Sql LinguistTools)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Widgets Sql LinguistTools)
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Widgets Sql Network LinguistTools)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Widgets Sql Network LinguistTools)
 
 set(LIBRARY_DOMAIN_SOURCES
+    src/application/contracts/LoanView.cpp
     src/domain/AccountSecurity.cpp
 )
 add_library(library_domain STATIC ${LIBRARY_DOMAIN_SOURCES})
@@ -57,6 +58,20 @@ if(WIN32)
     target_link_libraries(library_infrastructure PUBLIC crypt32)
 endif()
 
+add_library(library_network STATIC
+    src/network/Json.cpp
+    src/infrastructure/remote/RemoteServiceRegistry.cpp
+    src/infrastructure/remote/RemoteServiceRegistry.h)
+target_include_directories(library_network PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(library_network PUBLIC Qt${QT_VERSION_MAJOR}::Network)
+
+add_executable(LibraryServer src/server/main.cpp src/server/Api.cpp)
+target_include_directories(LibraryServer PRIVATE third_party/httplib)
+target_link_libraries(LibraryServer PRIVATE library_infrastructure library_network)
+if(WIN32)
+    target_link_libraries(LibraryServer PRIVATE ws2_32)
+endif()
+
 # 表现层公共控件：只依赖 Qt Widgets，不感知 ServiceRegistry / 数据库。
 set(LIBRARY_PRESENTATION_WIDGET_SOURCES
     src/presentation/style/styleloader.cpp
@@ -88,6 +103,7 @@ target_link_libraries(library_presentation_widgets PUBLIC Qt${QT_VERSION_MAJOR}:
 add_library(library_core INTERFACE)
 target_link_libraries(library_core INTERFACE
     library_infrastructure
+    library_network
     library_application
     library_domain
     library_presentation_widgets
@@ -95,10 +111,8 @@ target_link_libraries(library_core INTERFACE
     Qt${QT_VERSION_MAJOR}::Sql
 )
 
-set(APP_SOURCES
-    src/main.cpp
-    src/presentation/dialogs/databasesetupdialog.cpp
-    src/presentation/dialogs/databasesetupdialog.h
+set(UI_SOURCES
+    src/network/ClientStartup.cpp
     src/presentation/mainwindow/mainwindow.cpp
     src/presentation/mainwindow/mainwindow_auth.cpp
     src/presentation/mainwindow/mainwindow_books.cpp
@@ -134,6 +148,12 @@ set(APP_SOURCES
     src/presentation/pages/auditpage.h
     src/presentation/style/style.qrc
 )
+add_library(library_ui STATIC ${UI_SOURCES})
+target_link_libraries(library_ui PUBLIC library_presentation_widgets library_network library_domain)
+add_executable(LibraryClient WIN32 src/network/client_main.cpp)
+target_link_libraries(LibraryClient PRIVATE library_ui)
+set(APP_SOURCES src/main.cpp src/presentation/dialogs/databasesetupdialog.cpp
+    src/presentation/dialogs/databasesetupdialog.h)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/BooksManagementSystem_zh_CN.ts")
     set(TS_FILES BooksManagementSystem_zh_CN.ts)
 endif()
@@ -148,7 +168,7 @@ else()
         qt5_create_translation(QM_FILES ${CMAKE_SOURCE_DIR} ${TS_FILES})
     endif()
 endif()
-target_link_libraries(BooksManagementSystem PRIVATE library_core Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Sql)
+target_link_libraries(BooksManagementSystem PRIVATE library_ui library_core Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Sql)
 set_target_properties(BooksManagementSystem PROPERTIES
     OUTPUT_NAME "Books Management System"
     MACOSX_BUNDLE TRUE
@@ -168,7 +188,12 @@ if(BUILD_TESTING)
         add_test(NAME ${name} COMMAND ${name})
     endfunction()
 
+    add_executable(network_test tests/network/network_test.cpp)
+    target_link_libraries(network_test PRIVATE library_ui Qt${QT_VERSION_MAJOR}::Test)
+    add_test(NAME network_test COMMAND network_test)
+    set_tests_properties(network_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_library_test(application_contracts_test tests/application_contracts_test.cpp)
+    add_library_test(presentation_contracts_test tests/application/presentation_contracts_test.cpp)
     add_library_test(connection_settings_test tests/database/connection_settings_test.cpp)
     add_library_test(application_quality_test tests/application/application_quality_test.cpp)
     add_library_test(authapplicationservice_test tests/application/authapplicationservice_test.cpp)

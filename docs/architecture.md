@@ -6,7 +6,7 @@
 
 ## 1. 架构目标
 
-系统是一个 **C++17 + Qt Widgets + MySQL** 的桌面单体应用，架构目标如下：
+系统是一个 **C++17 + Qt Widgets + MySQL** 的桌面应用，支持本地模式和[网络模式](./network.md)，架构目标如下：
 
 1. **业务规则不散落在界面**：页面负责展示与交互，授权、借阅、通知、首页聚合和统计规则位于应用服务。
 2. **依赖方向清晰**：应用层定义服务和仓储端口，基础设施实现端口；表现层不直接依赖 MySQL 或仓储实现。
@@ -29,10 +29,10 @@ flowchart TB
     end
 
     subgraph Application["application：应用层"]
-        Registry["ServiceRegistry<br/>应用服务引用集合"]
+        Registry["ServiceRegistry<br/>I*Facade 服务契约引用集合"]
         Services["Application Services<br/>Book / Loan / Auth / User / Statistics /<br/>Settings / Notice / Audit / Dashboard / Notification"]
         AuthPort["IAuthorizationService / requirePermission"]
-        Contracts["contracts + dto<br/>服务契约、Snapshot、记录、统计模型"]
+        Contracts["contracts + dto<br/>PresentationContracts / ServiceContracts、Snapshot、记录、统计模型"]
         Ports["ports/Repositories.h<br/>仓储纯虚接口"]
     end
 
@@ -47,6 +47,7 @@ flowchart TB
 
     subgraph Infrastructure["infrastructure：基础设施层"]
         Composition["ApplicationServices<br/>组合根：连接、仓储、服务"]
+        Remote["RemoteServiceRegistry<br/>Qt Network 远程代理"]
         MySQLInfra["MySqlConnection / MigrationManager /<br/>DataRevisions / DatabaseTransaction"]
         Repos["MySql*Repository<br/>Book / Loan / User / Authentication / System"]
     end
@@ -62,8 +63,11 @@ flowchart TB
     Window --> Pages
     Window -->|"登录会话 / 业务调用"| Services
     Pages -->|"调用服务 + Session 操作者"| Services
-    Registry -.->|"暴露服务引用"| Services
+    Registry -.->|"暴露服务契约"| Services
+    Remote -.->|"实现同一组契约"| Registry
 
+    Remote -->|"HTTPS + JSON"| API["LibraryServer"]
+    API -->|"服务端身份校验"| Services
     Services -->|"授权检查"| AuthPort
     Services -->|"读写端口"| Ports
     Services --> Contracts
@@ -79,7 +83,7 @@ flowchart TB
 
     Window --> CommonTypes
     Pages --> CommonTypes
-    CommonTypes -.->|"Session 使用 WorkerRole"| Models!
+    CommonTypes -.->|"Session 使用 WorkerRole"| Models
 ```
 
 ### 图 2-1 解读
@@ -106,8 +110,13 @@ flowchart LR
     Infrastructure["library_infrastructure<br/>MySQL、仓储、组合根、版本监视器"]
     Core["library_core（INTERFACE）<br/>聚合链接依赖"]
     AppTarget["BooksManagementSystem<br/>main.cpp + presentation/"]
-    Tests["11 个测试目标<br/>Qt Test + InMemoryStore / FaultyStore"]
+    Tests["13 个测试目标<br/>Qt Test + InMemoryStore / FaultyStore"]
 
+    Client["LibraryClient"] --> UI["library_ui"]
+    UI --> Network["library_network"]
+    Server["LibraryServer"] --> Network
+    Server --> Infrastructure
+    AppTarget --> UI
     AppTarget -->|"链接"| Core
     Tests -->|"链接"| Core
     Core -->|"聚合"| Infrastructure
@@ -123,10 +132,13 @@ flowchart LR
 |---|---|---|---|
 | `library_domain` | `src/domain/AccountSecurity.cpp` | Qt Core | 领域密码安全实现 |
 | `library_application` | `src/application/*.cpp` | `library_domain`、Qt Core | 纯应用逻辑，可通过内存仓储独立测试 |
-| `library_infrastructure` | `src/infrastructure/mysql/*.cpp`、`repositories/*.cpp`、`ApplicationServices.cpp` | `library_application`、Qt Sql | MySQL 适配器、迁移、轮询基础设施与组合根 |
+| `library_infrastructure` | `src/infrastructure/mysql/*.cpp`、`repositories/*.cpp`、`ApplicationServices.cpp` | `library_application`、Qt Sql | MySQL 适配器、迁移、轮询基础设施、组合根 |
+| `library_network` | JSON、远程代理 | Qt Network | 网络通信 |
+| `LibraryClient` | `src/network/client_main.cpp` | library_ui | 无 SQL 依赖的桌面客户端 |
+| `LibraryServer` | `src/server/*.cpp` | library_infrastructure、library_network、cpp-httplib | 独立后端 |
 | `library_core` | `INTERFACE` 接口库 | 三层库、Qt Widgets/Sql | 供可执行程序和测试链接的聚合入口 |
 | `BooksManagementSystem` | `src/main.cpp`、`src/presentation/**` | `library_core`、Qt Widgets/Sql | 桌面应用 |
-| 测试目标 | `tests/**` | `library_core`、Qt Test | 默认 11 个；MySQL 集成测试按选项追加 |
+| 测试目标 | `tests/**` | `library_core`、Qt Test | 默认 13 个；MySQL 集成测试按选项追加 |
 
 ### 3.2 源码结构
 
@@ -155,12 +167,15 @@ src/
 │   ├── DashboardApplicationService.*
 │   ├── NotificationApplicationService.*
 │   ├── Authorization.h              # IAuthorizationService 与 requirePermission
-│   ├── ApplicationServices.h        # ServiceRegistry
-│   ├── contracts/ServiceContracts.h
+│   ├── ApplicationServices.h        # ServiceRegistry（I*Facade 接口引用集合）
+│   ├── contracts/PresentationContracts.h  # 表现层服务门面 I*Facade
+│   ├── contracts/PresentationTypes.h      # 查询条件与读模型 DTO
+│   ├── contracts/ServiceContracts.h       # 面向业务域的窄接口
 │   ├── dto/                         # Snapshot、系统信息、统计、公告/日志记录
 │   └── ports/Repositories.h
 ├── infrastructure/
-│   ├── ApplicationServices.h/.cpp   # 基础设施组合根
+│   ├── ApplicationServices.h/.cpp   # 本地装配组合根
+│   ├── remote/RemoteServiceRegistry.*  # 网络代理与客户端令牌管理
 │   ├── mysql/                       # 连接、迁移、事务、版本、监视器
 │   └── repositories/                # MySql*Repository 与基类
 └── presentation/
@@ -188,6 +203,7 @@ main.cpp ──▶ infrastructure + presentation（仅装配）
 - `src/presentation/` 与 `src/application/` 不包含 `infrastructure/`、`<QSql*>` 或 SQL 语句。
 - 应用服务只依赖 `application/ports/Repositories.h` 定义的接口，不依赖 `MySql*Repository` 具体类。
 - 组合根 `ApplicationServices` 位于 `infrastructure`，负责创建并注入具体仓储、认证与设置服务。
+- 表现层只依赖 `application/contracts/PresentationContracts.h` 中的 `I*Facade` 接口，不包含具体 `*ApplicationService` 头文件；页面与主窗口通过接口引用/指针调用服务。
 - 新增应用服务依赖时，通过构造函数注入并更新 `ApplicationServices` 和 `ServiceRegistry`，不要在服务内部 `new` 具体实现。
 - 新增持久化能力时，先扩展端口和应用用例，再实现 MySQL 仓储与测试仓储。
 
@@ -199,7 +215,7 @@ main.cpp ──▶ infrastructure + presentation（仅装配）
 2. 调用 `initialize()`：打开 `MySqlConnection` → 执行 `MigrationManager::migrate()` → 重新加载系统设置。
 3. 读取初始 `DataRevisions`；连接或迁移失败时不启动轮询线程。
 4. 将 `Application::ServiceRegistry`、启动结果、初始版本和版本错误信息注入 `MainWindow`。
-5. `MainWindow` 只保存 `ServiceRegistry` 的引用；它不再持有数据库连接、仓储或 `ApplicationServices`。
+5. `MainWindow` 只保存 `ServiceRegistry` 的引用；它不再持有数据库连接、仓储或 `ApplicationServices`。`ServiceRegistry` 的 10 个成员都是 `I*Facade` 接口引用，本地装配与网络装配可以互换而不修改表现层代码。
 6. `MainWindow` 在登录成功后把当前 `Session` 交给各页面；页面在写操作时把该 `Session` 作为显式操作者传给应用服务。
 
 ### 4.2 统一授权
@@ -227,7 +243,7 @@ main.cpp ──▶ infrastructure + presentation（仅装配）
 - 读者修改本人密码、馆员修改本人密码允许自助；超级管理员可修改其他账号密码；普通管理员不能修改其他管理员密码。
 - 不能停用当前登录账号，初始超级管理员不能降级或停用；这些规则位于 `UserApplicationService`。
 - 读取授权状态由 `Session.authenticated`、`role` 与 `isSuperAdmin` 决定；导航项和按钮显隐是交互体验，不是安全边界。
-- 权限仍是桌面应用进程内校验，没有独立的远程鉴权服务。
+- 本地模式在桌面进程中授权。网络模式由服务端令牌解析身份，管理类查询和写入都验证权限。
 
 ### 4.3 写结果与读结果
 
@@ -331,6 +347,17 @@ sequenceDiagram
 - 写事务提交成功后递增对应域的版本号；应用服务不一定维护页面级业务缓存，列表/统计通常重新查询数据库以保持结果一致。
 - 如果 `revisionsChanged` 对应的页面刷新查询失败，页面会显示应用服务返回的错误；同步线程自身错误通过 `errorOccurred` / `recovered` 转到状态栏提示。
 
+### 4.7 表现层服务契约与本地/远程装配
+
+`application/contracts/PresentationContracts.h` 定义 10 个 `I*Facade` 纯虚接口，覆盖页面与 `MainWindow` 实际调用的应用能力；查询条件与读模型 DTO 集中在 `PresentationTypes.h`（从 `*ApplicationService.h` 抽出，避免契约头与服务头循环包含）。接口方法签名与具体服务保持一致，具体服务类只在头文件追加继承即可实现契约，业务实现不变。
+
+| 装配方式 | 提供者 | 现状 |
+|---|---|---|
+| 本地（默认） | `Infrastructure::ApplicationServices::registry()` | 具体服务向上转型为接口引用，`main.cpp` 使用 |
+| 网络 | `Infrastructure::RemoteServiceRegistry::registry()` | 实现相同的服务接口，使用 HTTP/JSON、服务端会话和异步版本轮询 |
+
+`presentation_contracts_test` 用 `static_assert` 校验注册表成员类型与具体服务的继承关系，并验证两套注册表都能构造完整 `ServiceRegistry`、无地址的远程调用会显式失败。`network_test` 和 `tests/network/integration.py` 验证编解码、远程调用、角色授权、跨客户端库存和会话失效。
+
 ## 5. 目录与模块映射
 
 | 业务域 | 应用服务 | 主要页面 | 仓储实现 | 测试 |
@@ -341,7 +368,7 @@ sequenceDiagram
 | 统计与系统运营 | `StatisticsApplicationService`、`SettingsApplicationService`、`NoticeApplicationService`、`AuditApplicationService` | `DashboardPage`、`StatisticsPage`、`SettingsPage`、`NoticesPage`、`AuditPage` | `MySqlStatisticsRepository`、`MySqlSettingsRepository`、`MySqlNoticeRepository`、`MySqlAuditRepository` | `team4_statistics_test`、`application_quality_test` |
 | 首页与通知 | `DashboardApplicationService`、`NotificationApplicationService` | `DashboardPage`、`MainWindow` 通知菜单/角标 | 使用 `IStatisticsRepository`、`ILoanRepository`、`INoticeRepository`、`IBookRepository` | `application_quality_test`、`page_widgets_test` |
 | 人员管理 | `UserApplicationService`、`AuthApplicationService` | `WorkerManagementPage`（图书管理页同款筛选/表格/详情/对话框模式） | `MySqlUserRepository`（`workers.is_super_admin`） | `team3_users_test`、`page_widgets_test` |
-| 跨层契约 | `Application::ServiceRegistry`、`Application::IAuthorizationService` | `MainWindow` | `Infrastructure::ApplicationServices` | `application_contracts_test`、`application_quality_test` |
+| 跨层契约 | `Application::ServiceRegistry`、`PresentationContracts.h` 的 `I*Facade`、`Application::IAuthorizationService` | `MainWindow`、各页面 | `Infrastructure::ApplicationServices`、`Infrastructure::RemoteServiceRegistry` | `presentation_contracts_test`、`application_contracts_test`、`application_quality_test` |
 
 > 详细规则和维护边界见 [modules.md](./modules.md) 与 [collaboration.md](./collaboration.md)。
 
@@ -349,14 +376,15 @@ sequenceDiagram
 
 当前实现有意保持轻量，以下是已知边界，避免文档与实际能力不一致：
 
-1. **进程内授权**：权限在应用服务入口强制，但不是服务器端可信边界。若增加网络客户端，需要服务端鉴权、审计和限流。
-2. **桌面单进程**：除 MySQL 版本轮询线程外，业务调用在主线程同步执行；大数据量查询和写入不会自动后台化。
+1. **授权**。本地模式依赖可信桌面进程。网络模式的用户身份和权限由服务端确定。
+2. **界面响应**。登录、目录、封面和轮询使用异步请求。部分旧页面仍等待服务返回，网络延迟会影响操作。
 3. **领域模型使用 Qt 值类型**：`Book/Loan/Reader/Worker` 直接使用 Qt 类型，`Reader/Worker` 还携带密码盐/哈希字段；尚未拆分为纯领域实体与认证 DTO。
-4. **UI 分页控件尚未实现**：服务层已有 `QueryResult<T>` 和完整分页能力，目录/详情/通知/概览使用全量查询；`BookPage` 与馆员列表当前只显示第一页（页大小 100），后续应在页面增加分页器并传递 `PageRequest`。
-5. **读权限仍偏管理页面约定**：写操作和借阅范围由应用层强制；部分管理型列表主要用于管理员页面，尚未为每个只读管理查询建立独立权限方法。
+4. **分页**。网络目录按页查询，桌面端汇总元数据后筛选，封面按可见区域加载。图书和馆员管理页暂时只显示查询结果的前 100 条。
+5. **读权限**。网络管理查询在服务端检查角色，读者借阅和预约按本人身份过滤。本地模式的部分只读列表仍依赖管理页面约定。
 6. **多客户端同步是轮询而非推送**：依赖 `data_revisions` 递增；直接执行 SQL 或旧客户端不会递增版本。核心写事务通过版本行锁串行化，适合当前规模。
-7. **MySQL 集成测试默认关闭**：默认测试使用内存仓储；启用 `LIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS=ON` 后的 MySQL 测试目前偏连接/读取冒烟，真实事务路径需部署环境补充验证。
+7. **集成验证**。默认测试无需 MySQL。使用 `tests/network/integration.py` 验证临时数据库中的并发借阅、预约、越权拒绝、令牌失效和 Qt 窗口联调。
 8. **系统设置缓存**：`SettingsApplicationService` 缓存当前设置，跨客户端更新依赖版本同步或重新登录/刷新；其他列表和统计大多每次查询数据库。
+9. **运行范围**。网络版面向受控内网，采用单实例、每个工作线程独立连接、内存会话和有时限的请求去重。详见[部署和验证说明](./network.md)。
 
 ## 7. 新增功能的架构检查清单
 
@@ -365,6 +393,7 @@ sequenceDiagram
 - 读操作是否返回 `QueryResult<T>`？失败是否会向页面传播？
 - 新仓储能力是否先扩展 `application/ports/Repositories.h`？MySQL 与测试仓储是否都实现？
 - 依赖是否通过构造函数注入，并更新 `ApplicationServices` / `ServiceRegistry`？
+- 新增表现层用例是否先扩展 `contracts/PresentationContracts.h`，并在本地装配与 `RemoteServiceRegistry` 两侧同步实现？
 - 是否在 `CMakeLists.txt` 对应层目标添加了源文件/头文件？
 - 是否为主流程、权限拒绝、错误传播和分页边界补充测试？
 - 是否同步更新本文、[modules.md](./modules.md) 或 [database.md](./database.md)？

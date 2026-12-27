@@ -38,7 +38,7 @@ LoginPage::LoginPage(QWidget *parent) : QWidget(parent)
     usernameEdit = new QLineEdit;
     passwordEdit = new QLineEdit;
     passwordEdit->setEchoMode(QLineEdit::Password);
-    usernameEdit->setPlaceholderText(QStringLiteral("请输入数据库中的账号"));
+    usernameEdit->setPlaceholderText(QStringLiteral("请输入登录账号"));
     passwordEdit->setPlaceholderText(QStringLiteral("请输入密码"));
     form->addRow(QStringLiteral("用户名"), usernameEdit);
     form->addRow(QStringLiteral("密码"), passwordEdit);

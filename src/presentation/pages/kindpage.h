@@ -3,7 +3,7 @@
 
 // 队员 1：分类（Kinds）管理页面。
 // 支持新增、编辑、停用/启用和删除分类，并显示每个分类下的图书数量。
-#include "application/BookApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "common/Session.h"
 
 #include <QWidget>
@@ -20,7 +20,7 @@ class KindPage : public QWidget
     Q_OBJECT
 
 public:
-    explicit KindPage(Application::BookApplicationService &service, QWidget *parent = nullptr);
+    explicit KindPage(Application::IBookFacade &service, QWidget *parent = nullptr, bool loadOnCreate = true);
 
     void setSession(const Library::Session &session);
     void setManagementEnabled(bool enabled);
@@ -50,7 +50,7 @@ private:
     void showResult(const OperationResult &result);
     bool confirm(const QString &title, const QString &text);
 
-    Application::BookApplicationService &kindService;
+    Application::IBookFacade &kindService;
     Library::Session session;
 
     QLineEdit *codeEdit = nullptr;

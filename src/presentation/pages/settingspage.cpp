@@ -1,6 +1,6 @@
 #include "presentation/pages/settingspage.h"
 
-#include "application/SettingsApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "presentation/style/presentationstyle.h"
 
 #include <QDoubleSpinBox>
@@ -18,7 +18,7 @@
 
 namespace Library::Presentation {
 
-SettingsPage::SettingsPage(Application::SettingsApplicationService *service, QWidget *parent)
+SettingsPage::SettingsPage(Application::ISettingsFacade *service, QWidget *parent)
     : QWidget(parent), service(service)
 {
     Style::applyPageStyle(this);

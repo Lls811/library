@@ -16,7 +16,7 @@
 
 | 责任域 | 核心职责 | 主要文件 | 对外协作接口 |
 |---|---|---|---|
-| 架构与集成 | 分层规则、公共契约、组合根、主窗口编排、构建/测试基础设施、发布集成 | `src/common/`、`src/domain/`、`src/application/contracts/`、`src/application/Authorization.h`、`src/application/ApplicationServices.h`、`src/infrastructure/ApplicationServices.*`、`src/presentation/mainwindow/`、`src/main.cpp`、`CMakeLists.txt` | 所有模块的公共接口、`ServiceRegistry`、构建目标 |
+| 架构与集成 | 分层规则、公共契约、组合根、主窗口编排、构建/测试基础设施、发布集成 | `src/common/`、`src/domain/`、`src/application/contracts/`、`src/application/Authorization.h`、`src/application/ApplicationServices.h`、`src/infrastructure/ApplicationServices.*`、`src/infrastructure/remote/`、`src/presentation/mainwindow/`、`src/main.cpp`、`CMakeLists.txt` | 所有模块的公共接口、`PresentationContracts.h` 的 `I*Facade`、`ServiceRegistry`、构建目标 |
 | 图书与分类 | 图书浏览/管理、分类维护、库存校验、下架/恢复、图书仓储与页面 | `BookApplicationService.*`、`MySqlBookRepository.*`、`presentation/pages/{bookspage,bookdetailpage,bookpage,kindpage}.*` | `IBookService`、`IKindService`、`BookQuery`、`StockSummary`、`Book/Kind` |
 | 借阅与预约 | 借还续借、预约队列、逾期/罚金、借阅筛选/概览、借阅仓储与页面 | `LoanApplicationService.*`、`MySqlLoanRepository.*`、`presentation/pages/borrowpage.*` | `IBorrowService`、`ILoanRepository`、`IReservationRepository`、`BorrowQuery`、`LoanView`、`LoanOverview` |
 | 认证与用户 | 登录、会话、授权策略、读者/馆员账号维护、密码安全、认证/用户仓储与页面 | `AuthApplicationService.*`、`UserApplicationService.*`、`AccountSecurity.*`、`MySqlUserRepository.*`、`MySqlAuthenticationRepository.*`、`presentation/pages/{loginpage,readermanagementpage,workermanagementpage}.*` | `IAuthorizationService`、`IUserService`、`IWorkerService`、`IReaderRepository`、`IUserRepository`、`Session` |
@@ -37,7 +37,7 @@
 1. 在对应域明确输入、输出和失败场景，必要时在 `src/application/dto/` 增加 DTO/Snapshot。
 2. 如需新的持久化能力，先扩展 `src/application/ports/Repositories.h`，同时实现 MySQL 仓储与 `tests/support/inmemorystore.h`（以及需要错误注入时的 `FaultyStore`）。
 3. 在 Application Service 实现用例：先授权/校验，再调用端口，返回 `OperationResult`（写）或 `QueryResult<T>`（读）。
-4. 在 `src/infrastructure/ApplicationServices.*` 装配新依赖，并更新 `src/application/ApplicationServices.h` 的 `ServiceRegistry`（如果页面需要访问）。
+4. 在 `src/infrastructure/ApplicationServices.*` 装配新依赖，并更新 `src/application/ApplicationServices.h` 的 `ServiceRegistry`（如果页面需要访问）；若新增表现层调用，须先扩展 `contracts/PresentationContracts.h` 的 `I*Facade` 并同步 `RemoteServiceRegistry` 远程实现。
 5. 页面通过注册的服务引用调用，传入 `Session`，正确显示 `message` 和错误状态；不把业务规则复制到 Qt slot。
 6. 在 `CMakeLists.txt` 对应层目标添加新源文件，补服务层测试和必要的页面测试，更新 [modules.md](./modules.md) / [architecture.md](./architecture.md)。
 
@@ -46,7 +46,7 @@
 - 写方法签名必须包含 `const Session &actor`（认证/登录方法除外），并返回 `OperationResult`；不要静默返回 `void`。
 - 读方法返回 `QueryResult<T>`；分页方法接受 `PageRequest` 并填充 `totalItems/request`；全量读取使用 `loadAllPages`，不要手工写 `break` 后返回空列表。
 - 新增错误码前先检查 `src/common/ErrorCode.h` 是否已有合适语义；保持 `Validation`、`NotFound`、`Conflict`、`Unauthenticated`、`Forbidden`、`Unavailable`、`Persistence` 的稳定含义。
-- 服务契约放 `src/application/contracts/ServiceContracts.h`；不要恢复旧的 `include/common/library_api.h` 聚合头。
+- 业务域窄接口放 `src/application/contracts/ServiceContracts.h`，表现层服务门面放同目录的 `PresentationContracts.h`（配套 DTO 在 `PresentationTypes.h`）；不要恢复旧的 `include/common/library_api.h` 聚合头。
 - 读取型 DTO 与服务实现解耦，例如 `DashboardSnapshot`、`NotificationSnapshot`、`LoanOverview`；不要把 `QWidget`、SQL 查询或连接对象放进应用层接口。
 
 ### 3.3 数据库变更

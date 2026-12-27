@@ -10,7 +10,11 @@
 - **初始超级管理员**：首次安装时自动创建，`isSuperAdmin` 标记归为管理员类别，唯一额外职责是管理管理员账号（新增/编辑/启停/重置密码），不能被降级或停用。
 - **多客户端协同**：通过 MySQL 事务、数据版本号和轮询刷新，保证共享数据一致并提示远端变化。
 
-## 快速开始
+## 网络版
+
+使用 [网络版部署指南](./docs/network.md) 启动 `LibraryServer` 和 `LibraryClient`。服务端集中管理 MySQL、登录令牌、授权、借还事务和审计。客户端通过 HTTPS 访问服务端，本机联调支持 HTTP。原有桌面入口支持 `--mode remote --server http://127.0.0.1:8080`。
+
+## 本地模式快速开始
 
 1. 准备 MySQL 并导入初始化脚本，参见 [数据库与持久化说明](./docs/database.md#1-环境与初始化)。初始超级管理员默认账号为 `admin / admin`，读者演示账号为 `reader / 123456`。
 2. 首次启动时在弹出的连接向导中填写 MySQL 主机、端口、库名、用户名和密码；测试通过后自动保存到本机用户配置目录，之后启动无需再设置环境变量。也可用 `.\scripts\run_library.ps1` 便捷启动。
@@ -22,15 +26,15 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-桌面程序产物为 `build/Books Management System.exe`。默认测试使用 Qt offscreen 和内存仓储，共 11 个测试目标；真实 MySQL 集成测试通过 `LIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS=ON` 启用，详见 [database.md](./docs/database.md#7-验证)。
+桌面程序产物为 `build/Books Management System.exe`。默认测试使用 Qt offscreen 和内存仓储，共 13 个测试目标；真实 MySQL 集成测试通过 `LIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS=ON` 启用，详见 [database.md](./docs/database.md#7-验证)。
 
 ## 架构概览
 
 系统按 `common / domain / application / infrastructure / presentation` 分层，构建目标为 `library_domain` → `library_application` → `library_infrastructure`，`library_core` 作为测试和可执行目标的聚合入口。
 
-- **表现层**：`MainWindow` 负责导航、页面编排和事件转发；页面负责渲染交互，不写 SQL、不承载业务规则。
-- **应用层**：10 个应用服务统一编排用例、强制 `Session` 授权、返回 `OperationResult` / `QueryResult<T>`，并生成首页、通知、借阅概览等读模型。
-- **基础设施层**：MySQL 连接、迁移、事务、仓储实现和 `ApplicationServices` 组合根；`main.cpp` 负责装配并启动版本轮询线程。
+- **表现层**：`MainWindow` 负责导航、页面编排和事件转发；页面负责渲染交互，不写 SQL、不承载业务规则，只依赖应用层的服务契约接口。
+- **应用层**：10 个应用服务统一编排用例、强制 `Session` 授权、返回 `OperationResult` / `QueryResult<T>`，并生成首页、通知、借阅概览等读模型；`application/contracts/PresentationContracts.h` 定义表现层可见的 `I*Facade` 服务契约，`ServiceRegistry` 只暴露这些接口。
+- **基础设施层**：MySQL 连接、迁移、事务、仓储实现、`ApplicationServices` 组合根，以及 `remote/RemoteServiceRegistry` HTTP 客户端；`main.cpp` 负责装配并启动版本轮询线程。
 - **领域与公共层**：领域模型、密码安全策略、错误码、分页、查询结果、会话和数据版本 DTO。
 
 完整分层图、组件图、时序图和层间约束见 [项目架构说明](./docs/architecture.md)。
@@ -54,8 +58,10 @@ src/
 ├── main.cpp                 # 组合根入口：初始化数据库、注入 ServiceRegistry、管理同步线程
 ├── common/                  # ErrorCode、OperationResult、QueryResult、Pagination、Session、DataRevisions
 ├── domain/                  # Book、Loan、User 模型与 AccountSecurity
-├── application/             # 应用服务、授权端口、ServiceRegistry、contracts/dto/ports
-├── infrastructure/          # 组合根、MySQL 连接/迁移/事务/版本、MySql*Repository
+├── application/             # 应用服务、授权端口、ServiceRegistry、contracts(PresentationContracts/ServiceContracts)/dto/ports
+├── infrastructure/          # 组合根、MySQL 连接/迁移/事务/版本、MySql*Repository、remote HTTP 代理
+├── network/                  # JSON 编解码和客户端启动、版本轮询
+├── server/                   # HTTP 路由、身份验证、会话和审计
 └── presentation/            # MainWindow、Pages、Widgets、Style
 ```
 
@@ -63,12 +69,14 @@ src/
 
 - **授权**：写操作以 `Session` 作为显式操作者，在应用服务入口校验并返回 `Unauthenticated` / `Forbidden`；页面显隐只改善体验。
 - **错误传播**：列表/分页查询统一返回 `QueryResult<T>`，失败不会伪装成空数据或全零统计。
-- **数据一致性**：核心写操作在仓储事务中完成校验、写入、库存/队列更新和版本递增；客户端每 2 秒检查 `data_revisions`。
-- **测试基线**：默认 11 个测试覆盖契约、认证权限、图书/借阅/用户/统计服务、页面控件、错误传播和读模型；MySQL 集成测试默认关闭，启用后的现状见数据库文档。
+- **数据一致性**：核心写操作在仓储事务中完成校验、写入、库存/队列更新和版本递增；本地模式每 2 秒读取 `data_revisions`，网络模式通过 `/api/v1/revisions` 轮询。
+- **测试基线**：默认 13 个测试覆盖服务契约与本地/远程装配、认证权限、图书/借阅/用户/统计服务、页面控件、错误传播和读模型；MySQL 集成测试默认关闭，启用后的现状见数据库文档。
 
 ### 当前边界
 
-项目是单进程桌面客户端，授权在应用进程内执行，不等同于服务端安全边界；MySQL 应部署在可信网络中。领域结构仍使用 Qt 值类型，部分管理列表暂未提供 UI 分页器，详细限制见 [architecture.md](./docs/architecture.md#6-架构边界与后续演进)。初始超级管理员默认密码 `admin` 必须在首次登录后修改。
+本地模式使用单进程桌面客户端，授权在应用进程内执行，不等同于服务端安全边界；MySQL 应部署在可信网络中。领域结构仍使用 Qt 值类型，部分管理列表暂未提供 UI 分页器，详细限制见 [architecture.md](./docs/architecture.md#6-架构边界与后续演进)。初始超级管理员默认密码 `admin` 必须在首次登录后修改。
+
+网络模式下，桌面端无需数据库凭据。服务端仅监听回环地址，跨电脑部署需要配置 HTTPS 反向代理。当前使用单实例内存会话和请求去重，重启后需要重新登录。
 
 ## 参与开发
 

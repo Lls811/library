@@ -1,6 +1,7 @@
 #ifndef LIBRARY_APPLICATION_DASHBOARDAPPLICATIONSERVICE_H
 #define LIBRARY_APPLICATION_DASHBOARDAPPLICATIONSERVICE_H
 
+#include "application/contracts/PresentationContracts.h"
 #include "application/dto/DashboardSnapshot.h"
 #include "application/ports/Repositories.h"
 #include "common/OperationResult.h"
@@ -8,7 +9,7 @@
 
 namespace Library::Application {
 
-class DashboardApplicationService
+class DashboardApplicationService : public IDashboardFacade
 {
 public:
     explicit DashboardApplicationService(IStatisticsRepository &repository);

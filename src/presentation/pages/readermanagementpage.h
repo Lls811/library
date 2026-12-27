@@ -1,16 +1,13 @@
 #ifndef LIBRARY_PRESENTATION_READERMANAGEMENTPAGE_H
 #define LIBRARY_PRESENTATION_READERMANAGEMENTPAGE_H
 
+#include "application/contracts/PresentationContracts.h"
 #include "common/OperationResult.h"
 #include "common/Session.h"
 #include "domain/User.h"
 
 #include <QWidget>
 #include <optional>
-
-namespace Library::Application {
-class UserApplicationService;
-}
 
 class QLabel;
 class QLineEdit;
@@ -21,8 +18,8 @@ class ReaderManagementPage final : public QWidget
 {
     Q_OBJECT
 public:
-    explicit ReaderManagementPage(Library::Application::UserApplicationService &userService,
-                                  QWidget *parent = nullptr);
+    explicit ReaderManagementPage(Library::Application::IUserFacade &userService,
+                                  QWidget *parent = nullptr, bool loadOnCreate = true);
 
     void setSession(const Library::Session &session);
     void refresh();
@@ -41,7 +38,7 @@ private:
     void toggleReaderBlacklist();
     void changeReaderPassword();
 
-    Library::Application::UserApplicationService &userService;
+    Library::Application::IUserFacade &userService;
     Library::Session session;
     QLineEdit *search = nullptr;
     QLineEdit *nameEdit = nullptr;

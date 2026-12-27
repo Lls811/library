@@ -2,6 +2,8 @@
 #define LIBRARY_INFRASTRUCTURE_MYSQLBOOKREPOSITORY_H
 
 #include "application/ports/Repositories.h"
+#include "application/contracts/PresentationTypes.h"
+#include "common/QueryResult.h"
 #include "infrastructure/repositories/MySqlRepositoryBase.h"
 
 namespace Library::Infrastructure {
@@ -11,6 +13,8 @@ class MySqlBookRepository final : public Application::IBookRepository,
 {
 public:
     explicit MySqlBookRepository(MySqlConnection &connection);
+    QueryResult<Book> catalog(const Application::BookQuery &filter, const PageRequest &page) const;
+    OperationResult listMetadata(QList<Book> &books) const override;
     OperationResult list(QList<Book> &books) const override;
     OperationResult findById(int id, Book &book, bool &found) const override;
     OperationResult save(const Book &book, bool isNew, const Book *expected) override;

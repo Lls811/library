@@ -1,6 +1,5 @@
 #include "presentation/mainwindow/mainwindow.h"
 
-#include "presentation/dialogs/databasesetupdialog.h"
 #include "presentation/style/styletokens.h"
 #include "presentation/widgets/bookcover.h"
 #include "presentation/widgets/statusbadge.h"
@@ -464,12 +463,12 @@ void MainWindow::buildToolbar(QVBoxLayout *rightLayout)
         menuName->setText(QStringLiteral("姓名：%1").arg(session.displayName));
         menuAccount->setText(QStringLiteral("账号：%1").arg(session.username));
         menuRole->setText(QStringLiteral("身份：%1").arg(roleName(session)));
-        dbSettings->setVisible(session.authenticated
+        dbSettings->setVisible(bool(configureDatabase) && session.authenticated
                                && session.role == Library::WorkerRole::Administrator);
     });
     connect(changePassword, &QAction::triggered, this, &MainWindow::changeOwnPassword);
     connect(dbSettings, &QAction::triggered, this, [this] {
-        if (Library::Presentation::DatabaseSetupDialog::configure(this)) {
+        if (configureDatabase && configureDatabase()) {
             showToast(QStringLiteral("数据库连接已保存，重启应用后完全生效。"));
             statusBar()->showMessage(QStringLiteral("数据库连接配置已更新，重启后完全生效。"), 10000);
         }
@@ -625,26 +624,29 @@ void MainWindow::buildMainPage()
         mainContent->addWidget(page);
     };
     addPage(QStringLiteral("数据总览"), createDashboardPage());
-    borrowPage = new Library::Presentation::BorrowPage(services.loanService);
+    borrowPage = new Library::Presentation::BorrowPage(services.loanService, nullptr, !services.remote);
     borrowPage->setRequireReturnConfirmation(true);
     addPage(QStringLiteral("我的图书馆"), borrowPage);
-    const auto catalogBooks = services.bookService.searchAllBooks();
+    const auto catalogBooks = services.remote
+        ? Library::QueryResult<Book>::success({}, {}, 0)
+        : services.bookService.searchAllBooks();
     if (!catalogBooks.ok) {
         statusBar()->showMessage("图书目录加载失败：" + catalogBooks.message, 10000);
     }
     catalogPage = new Library::Presentation::BooksPage(catalogBooks.items);
+    if (services.remote) catalogPage->setCoverSource(services.remote);
     addPage(QStringLiteral("图书目录"), catalogPage);
-    bookManagementPage = new Library::Presentation::BookPage(services.bookService);
+    bookManagementPage = new Library::Presentation::BookPage(services.bookService, nullptr, !services.remote);
     addPage(QStringLiteral("图书管理"), bookManagementPage);
-    kindPage = new Library::Presentation::KindPage(services.bookService);
+    kindPage = new Library::Presentation::KindPage(services.bookService, nullptr, !services.remote);
     addPage(QStringLiteral("分类管理"), kindPage);
     addPage(QStringLiteral("借阅管理"), new QWidget);
-    readerManagementPage = new ReaderManagementPage(services.userService);
+    readerManagementPage = new ReaderManagementPage(services.userService, nullptr, !services.remote);
     connect(readerManagementPage, &ReaderManagementPage::dataChanged,
             this, [this] {
         // 读者状态变化（尤其是黑名单）要立刻同步到人员管理页与统计/首页读模型。
         if (readerManagementPage) readerManagementPage->refresh();
-        if (workerManagementPage) workerManagementPage->refresh();
+        if (workerManagementPage && services.authService.canManageWorkers(appContext.session())) workerManagementPage->refresh();
         if (statisticsPage) statisticsPage->refresh();
         refreshDashboard();
     });
@@ -654,7 +656,7 @@ void MainWindow::buildMainPage()
             this, &MainWindow::error);
     addPage(QStringLiteral("读者管理"), readerManagementPage);
 
-    workerManagementPage = new WorkerManagementPage(services.userService);
+    workerManagementPage = new WorkerManagementPage(services.userService, nullptr, !services.remote);
     connect(workerManagementPage, &WorkerManagementPage::dataChanged,
             this, [this] {
         workerManagementPage->refresh();
@@ -673,13 +675,13 @@ void MainWindow::buildMainPage()
     connect(workerManagementPage, &WorkerManagementPage::errorOccurred,
             this, &MainWindow::error);
     addPage(QStringLiteral("人员管理"), workerManagementPage);
-    statisticsPage = new Library::Presentation::StatisticsPage(&services.statisticsService);
+    statisticsPage = new Library::Presentation::StatisticsPage(&services.statisticsService, nullptr, !services.remote);
     addPage(QStringLiteral("统计看板"), statisticsPage);
     settingsPage = new Library::Presentation::SettingsPage(&services.settingsService);
     addPage(QStringLiteral("系统设置"), settingsPage);
-    noticesPage = new Library::Presentation::NoticesPage(&services.noticeService);
+    noticesPage = new Library::Presentation::NoticesPage(&services.noticeService, nullptr, !services.remote);
     addPage(QStringLiteral("公告管理"), noticesPage);
-    auditPage = new Library::Presentation::AuditPage(&services.auditService);
+    auditPage = new Library::Presentation::AuditPage(&services.auditService, nullptr, !services.remote);
     addPage(QStringLiteral("操作日志"), auditPage);
 
     updateNavigationIcons();
@@ -690,6 +692,12 @@ void MainWindow::buildMainPage()
     connect(mainContent, &QStackedWidget::currentChanged, this, [this](int) {
         QWidget *current = mainContent->currentWidget();
         if (current == mainPages.value(0)) refreshDashboard();
+        if (services.remote && current == catalogPage) catalogPage->refresh();
+        if (services.remote && current == bookManagementPage) {
+            bookManagementPage->refreshKinds();
+            bookManagementPage->refresh();
+        }
+        if (services.remote && current == kindPage) kindPage->refresh();
         if (current == borrowPage) {
             const auto settingsResult = services.settingsService.reload();
             if (!settingsResult.ok) {
@@ -714,6 +722,10 @@ void MainWindow::buildMainPage()
     });
     connect(catalogPage, &Library::Presentation::BooksPage::bookSelected, this, [this](int bookId) {
         const auto book = services.bookService.findBook(bookId);
+        if (services.remote) {
+            if (!book) return error("未能获取图书详情。");
+            detailPage->setBooks({*book});
+        }
         detailPage->setReturnCategory(book ? book->category : QString());
         if (!detailPage->showBook(bookId)) {
             error(QStringLiteral("未找到该图书。"));

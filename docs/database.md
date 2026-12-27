@@ -2,6 +2,8 @@
 
 本文说明 MySQL 初始化、连接配置、表职责、迁移、事务并发和多客户端同步。架构层次见 [architecture.md](./architecture.md)，业务规则见 [modules.md](./modules.md)。
 
+网络模式仅由服务端读取数据库凭据并执行迁移。部署入口参见[网络版指南](./network.md)。以下桌面连接向导和直接轮询说明适用于本地模式。
+
 ## 1. 环境与初始化
 
 系统使用 Qt `QMYSQL` 驱动连接 MySQL/MariaDB（不需要 ODBC），默认数据库名为 `library_mvp`。先准备 MySQL Server，再执行初始化脚本：
@@ -127,7 +129,7 @@ erDiagram
 
 ## 7. 验证
 
-默认关闭真实 MySQL 集成测试，普通构建运行 11 个使用内存仓储/Qt offscreen 的测试（含连接配置持久化测试）：
+默认关闭真实 MySQL 集成测试，普通构建运行 13 个使用内存仓储/Qt offscreen 的测试（含连接配置持久化测试）：
 
 ```powershell
 cmake -S . -B build

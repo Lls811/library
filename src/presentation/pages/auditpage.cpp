@@ -27,7 +27,7 @@ namespace Library::Presentation {
 
 using Application::AuditEntry;
 
-AuditPage::AuditPage(Application::AuditApplicationService *service, QWidget *parent)
+AuditPage::AuditPage(Application::IAuditFacade *service, QWidget *parent, bool loadOnCreate)
     : QWidget(parent), service(service)
 {
     Style::applyPageStyle(this);
@@ -86,7 +86,7 @@ AuditPage::AuditPage(Application::AuditApplicationService *service, QWidget *par
     });
     connect(clearButton, &QPushButton::clicked, this, &AuditPage::clearAll);
 
-    refresh();
+    if (loadOnCreate) refresh();
 }
 
 void AuditPage::setSession(const Library::Session &currentSession)

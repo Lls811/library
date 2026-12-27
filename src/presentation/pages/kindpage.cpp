@@ -28,7 +28,7 @@ QPushButton *makeButton(const QString &text, const QString &kind = {})
 
 } // namespace
 
-KindPage::KindPage(Application::BookApplicationService &kinds, QWidget *parent)
+KindPage::KindPage(Application::IBookFacade &kinds, QWidget *parent, bool loadOnCreate)
     : QWidget(parent), kindService(kinds)
 {
     auto *layout = new QVBoxLayout(this);
@@ -112,7 +112,7 @@ KindPage::KindPage(Application::BookApplicationService &kinds, QWidget *parent)
     connect(removeButton, &QPushButton::clicked, this, &KindPage::removeSelected);
     connect(table, &QTableWidget::itemSelectionChanged, this, &KindPage::loadSelected);
 
-    refresh();
+    if (loadOnCreate) refresh();
 }
 
 void KindPage::setSession(const Library::Session &currentSession)

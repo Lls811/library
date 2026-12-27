@@ -12,6 +12,7 @@
 #include <QTabWidget>
 
 #include "application/AuthApplicationService.h"
+#include "application/LoanApplicationService.h"
 #include "presentation/pages/borrowpage.h"
 #include "tests/support/inmemorystore.h"
 

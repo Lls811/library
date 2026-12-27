@@ -6,7 +6,7 @@
 // 队长在 mainwindow.cpp 中按角色将 BorrowPage 接入导航，
 // 并在 login() 成功后调用 setSession() 决定读者视图/馆员视图。
 
-#include "application/LoanApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "common/Session.h"
 
 #include <QList>
@@ -30,7 +30,7 @@ class BorrowPage : public QWidget
     Q_OBJECT
 
 public:
-    explicit BorrowPage(Application::LoanApplicationService &service, QWidget *parent = nullptr);
+    explicit BorrowPage(Application::ILoanFacade &service, QWidget *parent = nullptr, bool loadOnCreate = true);
 
     // 登录后调用：读者只能看本人记录、只能为自己借书/预约。
     void setSession(const Library::Session &session);
@@ -78,7 +78,7 @@ private:
     int currentReaderId() const { return session.userId; }
     bool readerMode() const { return session.role == Library::WorkerRole::Reader; }
 
-    Application::LoanApplicationService &service;
+    Application::ILoanFacade &service;
     Library::Session session;
 
     QLineEdit *searchEdit = nullptr;

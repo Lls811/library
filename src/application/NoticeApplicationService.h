@@ -2,6 +2,7 @@
 #define LIBRARY_APPLICATION_NOTICEAPPLICATIONSERVICE_H
 
 #include "application/Authorization.h"
+#include "application/contracts/PresentationContracts.h"
 #include "application/dto/NotificationSnapshot.h"
 #include "application/dto/NoticeRecord.h"
 #include "application/ports/Repositories.h"
@@ -17,7 +18,7 @@ namespace Library::Application {
 
 using Notice = Library::NoticeRecord;
 
-class NoticeApplicationService
+class NoticeApplicationService : public INoticeFacade
 {
 public:
     NoticeApplicationService(INoticeRepository &repository,

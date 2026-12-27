@@ -4,6 +4,7 @@
 // 借阅应用服务：负责借阅、归还、续借、预约及罚款计算的 DTO 与规则。
 
 #include "application/Authorization.h"
+#include "application/contracts/PresentationContracts.h"
 #include "application/contracts/ServiceContracts.h"
 #include "application/ports/Repositories.h"
 #include "common/OperationResult.h"
@@ -21,42 +22,7 @@
 
 namespace Library::Application {
 
-struct BorrowRules {
-    int loanDays = 30;
-    int maxRenewals = 1;
-    int fineCentsPerDay = 0;
-};
-
-struct BorrowQuery {
-    // status 语义：0 全部、1 借阅中（不含逾期）、2 已逾期、3 已归还、
-    // 4 即将到期（7 天内）、5 当前借阅（未归还，含逾期）。
-    static constexpr int CurrentLoans = 5;
-
-    QString keyword;
-    int readerId = 0;
-    int status = 0;
-    QDate today;
-};
-
-struct LoanView {
-    Loan loan;
-    QString readerLabel;
-    QString bookLabel;
-    bool overdue = false;
-    int overdueDays = 0;
-    int fineCents = 0;
-    QString statusText() const;
-    QString fineText() const;
-};
-
-struct LoanOverview {
-    int activeLoans = 0;
-    int dueSoonLoans = 0;
-    int overdueLoans = 0;
-    int availableCopies = 0;
-};
-
-class LoanApplicationService final : public IBorrowService
+class LoanApplicationService final : public IBorrowService, public ILoanFacade
 {
 public:
     LoanApplicationService(ILoanRepository &loans,

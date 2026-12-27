@@ -44,7 +44,7 @@ QPushButton *makeButton(const QString &text, const QString &kind = {})
 
 } // namespace
 
-BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent)
+BookPage::BookPage(Application::IBookFacade &service, QWidget *parent, bool loadOnCreate)
     : QWidget(parent), bookService(service)
 {
     auto *layout = new QVBoxLayout(this);
@@ -180,8 +180,10 @@ BookPage::BookPage(Application::BookApplicationService &service, QWidget *parent
         }
     });
 
-    refreshKinds();
-    refresh();
+    if (loadOnCreate) {
+        refreshKinds();
+        refresh();
+    }
 }
 
 void BookPage::setSession(const Library::Session &currentSession)
@@ -265,7 +267,7 @@ void BookPage::refreshKinds()
 
     // 历史数据中可能存在 kinds 表里没有登记的分类，仍然允许按它筛选。
     for (const auto &category : bookService.categoryOptions()) {
-        if (bookService.findKindByName(category).has_value()) {
+        if (kindFilter->findData(category) >= 0) {
             continue;
         }
         kindFilter->addItem(QStringLiteral("%1（未登记）").arg(category), category);

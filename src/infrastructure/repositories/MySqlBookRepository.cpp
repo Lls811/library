@@ -12,6 +12,9 @@ namespace {
 constexpr auto kBookColumns =
     "id,title,author,category,total,available,publisher,isbn,published_at,page_count,"
     "description,cover_path,location,tags,archived,cover_data";
+constexpr auto kMetadataColumns =
+    "id,title,author,category,total,available,publisher,isbn,published_at,page_count,"
+    "description,'',location,tags,archived,NULL";
 constexpr auto kBookStateColumns =
     "title,author,category,total,available,publisher,isbn,published_at,page_count,"
     "description,cover_path,location,tags,archived,cover_data";
@@ -57,6 +60,53 @@ bool sameBook(const QSqlQuery &query, const Book &expected)
 MySqlBookRepository::MySqlBookRepository(MySqlConnection &connection)
     : MySqlRepositoryBase(connection)
 {
+}
+
+QueryResult<Book> MySqlBookRepository::catalog(const Application::BookQuery &filter,
+                                                const PageRequest &page) const
+{
+    if (!page.isValid()) return QueryResult<Book>::failure("分页参数无效。", ErrorCode::Validation);
+    if (auto ready = checkReady(); !ready.ok) return QueryResult<Book>::failure(ready);
+    QString where = " WHERE 1=1";
+    QStringList args;
+    if (!filter.includeArchived) where += " AND archived=0";
+    if (filter.onlyAvailable) where += " AND available>0";
+    if (!filter.kindName.trimmed().isEmpty()) {
+        where += " AND category=?";
+        args << filter.kindName.trimmed();
+    }
+    if (!filter.keyword.trimmed().isEmpty()) {
+        where += " AND LOCATE(?, CONCAT_WS(' ',id,title,author,category,publisher,isbn))>0";
+        args << filter.keyword.trimmed();
+    }
+
+    QSqlQuery count(*db());
+    count.prepare("SELECT COUNT(*) FROM books" + where);
+    for (const auto &arg : args) count.addBindValue(arg);
+    if (!count.exec() || !count.next()) return QueryResult<Book>::failure(failure(count.lastError().text()));
+    const int total = count.value(0).toInt();
+    QSqlQuery rows(*db());
+    // Do not load BLOBs or expose original file names in a catalogue response.
+    rows.prepare(QStringLiteral("SELECT %1 FROM books").arg(kMetadataColumns)
+                 + where + " ORDER BY id LIMIT ? OFFSET ?");
+    for (const auto &arg : args) rows.addBindValue(arg);
+    rows.addBindValue(page.pageSize);
+    rows.addBindValue(page.offset());
+    if (!rows.exec()) return QueryResult<Book>::failure(failure(rows.lastError().text()));
+    QList<Book> books;
+    while (rows.next()) books << bookFromQuery(rows);
+    return QueryResult<Book>::success(books, page, total);
+}
+
+OperationResult MySqlBookRepository::listMetadata(QList<Book> &books) const
+{
+    if (const auto ready = checkReady(); !ready.ok) return ready;
+    QSqlQuery query(*db());
+    if (!query.exec(QStringLiteral("SELECT %1 FROM books ORDER BY id").arg(kMetadataColumns)))
+        return failure(query.lastError().text());
+    books.clear();
+    while (query.next()) books.append(bookFromQuery(query));
+    return OperationResult::success();
 }
 
 OperationResult MySqlBookRepository::list(QList<Book> &books) const

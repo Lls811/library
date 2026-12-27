@@ -260,7 +260,23 @@ MySqlStatisticsRepository::MySqlStatisticsRepository(MySqlConnection &connection
 
 OperationResult MySqlStatisticsRepository::loadBooks(QList<Book> &books) const
 {
-    return MySqlBookRepository(connection).list(books);
+    return MySqlBookRepository(connection).listMetadata(books);
+}
+
+OperationResult MySqlStatisticsRepository::loadRecommendedCovers(QList<Book> &books) const
+{
+    MySqlBookRepository repo(connection);
+    for (auto &book : books) {
+        Book detail;
+        bool found;
+        const auto loaded = repo.findById(book.id, detail, found);
+        if (!loaded.ok) return loaded;
+        if (found) {
+            book.coverData = detail.coverData;
+            book.coverPath = detail.coverPath;
+        }
+    }
+    return OperationResult::success();
 }
 
 OperationResult MySqlStatisticsRepository::loadLoans(QList<Loan> &loans) const

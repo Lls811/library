@@ -97,19 +97,6 @@ int LoanApplicationService::fineCents(const Loan &loan) const
     return overdueDays(loan) * rules().fineCentsPerDay;
 }
 
-QString LoanView::statusText() const
-{
-    if (loan.returned) return QStringLiteral("已归还");
-    if (overdue) return QStringLiteral("已逾期 %1 天").arg(overdueDays);
-    return QStringLiteral("借阅中");
-}
-
-QString LoanView::fineText() const
-{
-    if (fineCents <= 0) return QStringLiteral("—");
-    return QStringLiteral("%1 元").arg(QString::number(fineCents / 100.0, 'f', 2));
-}
-
 QueryResult<Loan> LoanApplicationService::allLoans(int readerId) const
 {
     return loadAllPages<Loan>([this, readerId](const PageRequest &request, PageResult<Loan> &page) {
@@ -163,7 +150,7 @@ QString LoanApplicationService::bookLabel(int bookId) const
 QueryResult<Book> LoanApplicationService::allBooks() const
 {
     QList<Book> result;
-    const auto listed = bookRepository.list(result);
+    const auto listed = bookRepository.listMetadata(result);
     if (!listed.ok) return QueryResult<Book>::failure(listed);
     return QueryResult<Book>::success(result, PageRequest{1, PageRequest::MaximumPageSize},
                                       result.size());

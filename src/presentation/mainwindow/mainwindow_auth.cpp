@@ -2,6 +2,7 @@
 #include "presentation/style/styletokens.h"
 
 #include <QInputDialog>
+#include <QApplication>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -20,15 +21,37 @@ void MainWindow::login()
 
     const auto user = loginPage->username().trimmed();
     const auto pass = loginPage->password();
+    if (services.remote) {
+        if (!loginPage->isEnabled()) return;
+        loginPage->setEnabled(false);
+        statusBar()->showMessage("正在连接服务器…");
+        services.remote->loginAsync(user, pass, this, [this](auto op, auto actor) {
+            loginPage->setEnabled(true);
+            statusBar()->clearMessage();
+            completeLogin(op, actor);
+        });
+        return;
+    }
     Library::Session session;
     const auto authentication =
         services.authService.authenticate(user, pass, session);
+    completeLogin(authentication, session);
+}
+
+void MainWindow::completeLogin(const Library::OperationResult &authentication,
+                               const Library::Session &session)
+{
     if (!authentication.ok) {
         error(authentication.message);
         return;
     }
 
+    loginPage->clearInputs();
     appContext.setSession(session);
+    if (services.remote) {
+        const auto op = services.settingsService.reload();
+        if (!op.ok) statusBar()->showMessage(op.message, 8000);
+    }
     audit(QStringLiteral("登录"), session.username);
 
     buildMainPage();
@@ -59,16 +82,17 @@ void MainWindow::login()
         services.authService.canManageBooks(session));
     kindPage->setManagementEnabled(services.authService.canManageBooks(session));
     // 借阅页按角色切换“本人视图/馆员视图”，读者只能给自己借书和预约。
-    borrowPage->setSession(session);
+    if (!services.remote || session.role != Library::WorkerRole::Administrator) borrowPage->setSession(session);
     bookManagementPage->setSession(session);
     kindPage->setSession(session);
     readerManagementPage->setSession(session);
-    workerManagementPage->setSession(session);
+    if (!services.remote || services.authService.canManageWorkers(session)) workerManagementPage->setSession(session);
     statisticsPage->setSession(session);
     settingsPage->setSession(session);
     noticesPage->setSession(session);
     auditPage->setSession(session);
-    refreshLoans();
+    if (services.remote) loadCatalog();
+    else refreshLoans();
     refreshNotifications();
     // 进入主界面后恢复管理端最小尺寸，登录界面的自由缩放不影响固定栅格布局。
     setMinimumSize(Library::Presentation::Tokens::MinWindowWidth,
@@ -78,8 +102,22 @@ void MainWindow::login()
     pages->setCurrentIndex(1);
 }
 
+void MainWindow::expireSession()
+{
+    if (services.remote) {
+        appContext.logout();
+        hide();
+        QApplication::exit(RestartLogin);
+    }
+}
+
 void MainWindow::logout()
 {
+    if (services.remote) {
+        services.remote->logout();
+        expireSession();
+        return;
+    }
     audit(QStringLiteral("退出登录"), appContext.session().username);
     appContext.logout();
     loginPage->clearInputs();
@@ -102,6 +140,13 @@ void MainWindow::changeOwnPassword()
         QLineEdit::Password, {}, &accepted);
     if (!accepted) return;
 
+    if (services.remote) {
+        const auto op = services.remote->changeOwnPassword(currentPassword, newPassword);
+        if (!op.ok) return error(op.message);
+        QMessageBox::information(this, "密码修改成功", "请使用新密码重新登录。");
+        expireSession();
+        return;
+    }
     const auto verified =
         services.authService.verifyPassword(session, currentPassword);
     if (!verified.ok) {

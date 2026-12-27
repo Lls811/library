@@ -4,6 +4,7 @@
 // 图书与分类应用服务：负责图书和分类的查询、校验与维护。
 
 #include "application/Authorization.h"
+#include "application/contracts/PresentationContracts.h"
 #include "application/contracts/ServiceContracts.h"
 #include "application/ports/Repositories.h"
 #include "common/OperationResult.h"
@@ -17,22 +18,8 @@
 
 namespace Library::Application {
 
-struct BookQuery {
-    QString keyword;
-    QString kindName;
-    bool onlyAvailable = false;
-    bool includeArchived = false;
-};
-
-struct StockSummary {
-    int titles = 0;
-    int totalCopies = 0;
-    int availableCopies = 0;
-    int archivedTitles = 0;
-    int borrowedCopies() const { return totalCopies - availableCopies; }
-};
-
-class BookApplicationService final : public IBookService, public IKindService
+class BookApplicationService final : public IBookService, public IKindService,
+                                     public IBookFacade
 {
 public:
     BookApplicationService(IBookRepository &books, IKindRepository &kinds,

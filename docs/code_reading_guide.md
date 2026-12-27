@@ -69,6 +69,8 @@ Books Management System/
 │   │   ├── StatisticsApplicationService.cpp / .h
 │   │   ├── UserApplicationService.cpp / .h
 │   │   ├── contracts/
+│   │   │   ├── PresentationContracts.h
+│   │   │   ├── PresentationTypes.h
 │   │   │   └── ServiceContracts.h
 │   │   ├── dto/
 │   │   │   ├── AuditRecord.h
@@ -88,6 +90,8 @@ Books Management System/
 │   │   │   ├── DataRevisions.cpp / .h
 │   │   │   ├── MigrationManager.cpp / .h
 │   │   │   └── MySqlConnection.cpp / .h
+│   │   ├── remote/
+│   │   │   └── RemoteServiceRegistry.cpp / .h
 │   │   └── repositories/
 │   │       ├── MySqlAuthenticationRepository.cpp / .h
 │   │       ├── MySqlBookRepository.cpp / .h
@@ -150,7 +154,7 @@ Books Management System/
 | 路径 | 用途 |
 |---|---|
 | `.gitignore` | 忽略 `build*/`、`*.exe`、Qt/IDE 生成文件等 |
-| `CMakeLists.txt` | 定义 `library_domain`、`library_application`、`library_infrastructure` 三个静态库，`library_core` 聚合接口库，`BooksManagementSystem` 可执行程序，以及 11 个测试目标 |
+| `CMakeLists.txt` | 定义领域、应用、数据库、网络与 UI 库，生成 `BooksManagementSystem`、`LibraryClient`、`LibraryServer` 及 13 个默认测试目标 |
 | `README.md` | 项目简介、快速开始、架构概览、文档索引 |
 | `scripts/run_library.ps1` | 定位并启动 `build` 下的 `Books Management System.exe`，不再需要环境变量 |
 | `sql/library_mvp.sql` | 建库建表（16 张表）并写入演示公告；表清单见 [database.md](./database.md) |
@@ -197,7 +201,10 @@ Books Management System/
 | `AuditApplicationService.*` | 操作日志写入、查询、清空 |
 | `DashboardApplicationService.*` | 首页读模型：把统计仓储的数据组装成 `DashboardSnapshot` |
 | `NotificationApplicationService.*` | 通知读模型：公告 + 逾期/到期提醒，组装成 `NotificationSnapshot` |
-| `ApplicationServices.h` | `ServiceRegistry`：把 10 个应用服务以引用形式暴露给表现层 |
+| `ApplicationServices.h` | `ServiceRegistry`：把 10 个 `I*Facade` 服务契约以引用形式暴露给表现层，本地/远程装配可互换 |
+| `contracts/PresentationContracts.h` | 表现层服务门面：`IAuthFacade`、`IBookFacade`、`ILoanFacade`、`IUserFacade`、`IStatisticsFacade`、`ISettingsFacade`、`INoticeFacade`、`IAuditFacade`、`IDashboardFacade`、`INotificationFacade` |
+| `contracts/PresentationTypes.h` | 契约使用的查询条件与读模型：`BookQuery`、`BorrowQuery`、`LoanView`、`LoanOverview`、`WorkerQuery`、`WorkerSummary`、`StockSummary` 等 |
+| `infrastructure/remote/RemoteServiceRegistry.*` | 网络客户端实现。使用 Qt Network 发送请求并解析 JSON 结果 |
 | `contracts/ServiceContracts.h` | 面向业务域的服务接口：`IBookService`、`IKindService`、`IBorrowService`、`IWorkerService`、`IUserService`、`IInformationService`、`IStatisticsService` |
 | `ports/Repositories.h` | 仓储端口接口（11 个 `I*Repository`）与 `AuthenticationAccount`；是应用层与数据库之间唯一的契约 |
 | `dto/*.h` | 读模型/数据传输对象：`AuditRecord`、`DashboardSnapshot`、`NoticeRecord`、`NotificationSnapshot`、`Statistics`、`SystemInformation` |
@@ -339,7 +346,7 @@ flowchart TB
 
 **图中的关键事实**
 
-- 表现层**不包含** `infrastructure/` 头文件，它通过 `ServiceRegistry` 拿到应用服务的引用；
+- 表现层**不包含** `infrastructure/` 头文件，它通过 `ServiceRegistry` 拿到 `I*Facade` 服务契约的引用；
 - 应用服务只认识 `ports/Repositories.h` 里的接口，不知道 `MySql*Repository` 的存在；
 - 仓储实现由基础设施层创建，再经构造函数注入应用服务；`ApplicationServices` 是唯一的装配点；
 - 同步线程只向 `MainWindow` 发信号，由主窗口决定刷新哪些页面（`syncRemoteChanges`）。
@@ -353,7 +360,7 @@ flowchart LR
     I["library_infrastructure<br/>infrastructure/**"]
     C["library_core（INTERFACE）<br/>聚合链接依赖"]
     APP["BooksManagementSystem<br/>main.cpp + presentation/**"]
-    T["11 个测试目标<br/>tests/**"]
+    T["13 个测试目标<br/>tests/**"]
 
     APP -->|"链接"| C
     T -->|"链接"| C
@@ -373,7 +380,7 @@ flowchart LR
 | `library_infrastructure` | `src/infrastructure/**` | MySQL、仓储、组合根、版本监视器 |
 | `library_core` | 无（`INTERFACE`） | 供可执行程序和测试链接的聚合入口 |
 | `BooksManagementSystem` | `src/main.cpp` + `src/presentation/**` | 桌面应用 |
-| 测试目标 | `tests/**` | 默认 11 个；MySQL 集成测试按选项追加 |
+| 测试目标 | `tests/**` | 默认 13 个；MySQL 集成测试按选项追加 |
 
 ### 2.3 一次写操作的调用链
 
@@ -584,7 +591,7 @@ classDiagram
 ```
 
 > 读图要点：
-> - `I*Service` 是业务域接口（`contracts/ServiceContracts.h`），`I*Repository` 是仓储端口（`ports/Repositories.h`）；
+> - `I*Service` 是业务域接口（`contracts/ServiceContracts.h`），`I*Facade` 是表现层服务门面（`contracts/PresentationContracts.h`），`I*Repository` 是仓储端口（`ports/Repositories.h`）；
 > - `AuthApplicationService` 既是认证服务，也是其他服务依赖的权限策略（`IAuthorizationService`）；
 > - `LoanApplicationService` 通过 `IInformationService` 读取借期/续借/罚金规则，实现类是 `SettingsApplicationService`（组合根里以 `&settingsService` 注入）；
 > - `DashboardApplicationService`、`NotificationApplicationService`、`NoticeApplicationService`、`AuditApplicationService` 没有对应的 `I*Service` 业务接口，表现层直接使用具体类型。
@@ -890,7 +897,7 @@ flowchart LR
 
 - 项目依赖 Qt（Core / Widgets / Sql / Test）与 MySQL，C++17；
 - 数据库名 `library_mvp`，连接参数由首次运行向导采集并保存在用户配置目录（`database.ini`），无配置时兼容 `LIBRARY_DB_*` 环境变量；
-- 有 11 个测试目标，默认使用内存仓储，不需要 MySQL 也能跑。
+- 有 13 个测试目标，默认使用内存仓储，不需要 MySQL 也能跑。
 
 ```powershell
 cmake -S . -B build
@@ -1004,7 +1011,7 @@ ctest --test-dir build --output-on-failure
 | 改借阅规则 | `LoanApplicationService.cpp` 的 `borrowBook` / `returnBook` / `renewBook` | `MySqlLoanRepository.cpp`、`BorrowPage.cpp`、`team2_circulation/` |
 | 改页面样式 | 对应 `pages/*.cpp`、`mainwindow.cpp` 样式表 | `presentationstyle.h`、`mainwindow_ui.h` |
 | 改数据库结构 | `sql/library_mvp.sql`、`MigrationManager.cpp` | 对应 `MySql*Repository.cpp`、`docs/database.md` |
-| 加一个应用服务 | `application/ports/Repositories.h`、`application/ApplicationServices.h` | `infrastructure/ApplicationServices.cpp`、`ServiceRegistry`、`MainWindow` |
+| 加一个应用服务 | `application/ports/Repositories.h`、`application/ApplicationServices.h`、`application/contracts/PresentationContracts.h` | `infrastructure/ApplicationServices.cpp`、`RemoteServiceRegistry.*`、`ServiceRegistry`、`MainWindow` |
 | 排查数据不刷新 | `mainwindow.cpp` 的 `refreshLoadedData` / `syncRemoteChanges` | `DatabaseRevisionWatcher.cpp`、`DataRevisions` |
 | 修某条业务规则 | 对应 `*ApplicationService.cpp` | 它依赖的端口、以及对应 `tests/` 用例 |
 
@@ -1034,6 +1041,6 @@ ctest --test-dir build --output-on-failure
 | `OperationResult` | 写操作结果，带错误码 |
 | `QueryResult<T>` | 读操作结果，带 `items`、`totalItems`、分页信息 |
 | `I*Repository` | 仓储端口，应用层调用、基础设施实现 |
-| `ServiceRegistry` | 10 个应用服务的引用集合，由组合根注入主窗口 |
+| `ServiceRegistry` | 10 个 `I*Facade` 服务契约的引用集合，由组合根注入主窗口，本地装配与远程装配共用 |
 | `data_revisions` | 四个数据域的版本号表，用于多客户端同步 |
 | `InMemoryStore` | 测试用内存仓储，实现全部端口 |

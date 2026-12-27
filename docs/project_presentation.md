@@ -32,7 +32,7 @@
 
 ### 4.1 架构与依赖
 
-- 讲解 [architecture.md](./architecture.md) 的总体架构图：`main.cpp` 是唯一组合根，创建基础设施 `ApplicationServices`，把 `ServiceRegistry` 注入 `MainWindow`；页面不依赖 MySQL 或仓储实现。
+- 讲解 [architecture.md](./architecture.md) 的总体架构图：`main.cpp` 是本地模式的组合根，创建基础设施 `ApplicationServices`，把 `ServiceRegistry` 注入 `MainWindow`；页面不依赖 MySQL 或仓储实现。`ServiceRegistry` 只暴露 `I*Facade` 服务契约接口，本地装配与 `RemoteServiceRegistry` 网络装配可互换，后者通过 HTTP API 连接独立的 LibraryServer。
 - 说明构建目标：`library_domain` → `library_application` → `library_infrastructure`，`library_core` 聚合；应用层可脱离基础设施用内存仓储测试。
 
 ### 4.2 规则、授权与错误
@@ -75,7 +75,7 @@
 MySQL `data_revisions` 保存四个域版本；独立线程每 2 秒读取并通过信号通知主窗口，主窗口按域重新查询并刷新页面。
 
 **Q：测试覆盖哪些内容？**
-默认 11 个 Qt Test 目标覆盖契约、认证权限、图书/借阅/用户/统计服务、页面控件、错误传播、分页、首页/通知读模型；MySQL 集成测试按选项开启，细节见 [database.md](./database.md#7-验证)。
+默认 13 个 Qt Test 目标覆盖表现层服务契约与本地/远程装配、认证权限、图书/借阅/用户/统计服务、页面控件、错误传播、分页、首页/通知读模型；MySQL 集成测试按选项开启，细节见 [database.md](./database.md#7-验证)。
 
 ## 6. 相关材料
 

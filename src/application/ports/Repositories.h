@@ -23,6 +23,7 @@ class IBookRepository
 public:
     virtual ~IBookRepository() = default;
     virtual OperationResult list(QList<Book> &books) const = 0;
+    virtual OperationResult listMetadata(QList<Book> &books) const { return list(books); }
     virtual OperationResult findById(int id, Book &book, bool &found) const = 0;
     virtual OperationResult save(const Book &book, bool isNew,
                                  const Book *expected = nullptr) = 0;
@@ -151,6 +152,7 @@ class IStatisticsRepository
 public:
     virtual ~IStatisticsRepository() = default;
     virtual OperationResult loadBooks(QList<Book> &books) const = 0;
+    virtual OperationResult loadRecommendedCovers(QList<Book> &) const { return OperationResult::success(); }
     virtual OperationResult loadLoans(QList<Loan> &loans) const = 0;
     virtual OperationResult loadReaders(QList<Reader> &readers) const = 0;
     virtual OperationResult loadWorkers(QList<Worker> &workers) const = 0;

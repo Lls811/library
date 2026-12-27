@@ -2,6 +2,7 @@
 #define LIBRARY_APPLICATION_STATISTICSAPPLICATIONSERVICE_H
 
 #include "application/Authorization.h"
+#include "application/contracts/PresentationContracts.h"
 #include "application/contracts/ServiceContracts.h"
 #include "application/dto/Statistics.h"
 #include "application/ports/Repositories.h"
@@ -17,7 +18,8 @@
 
 namespace Library::Application {
 
-class StatisticsApplicationService final : public IStatisticsService
+class StatisticsApplicationService final : public IStatisticsService,
+                                           public IStatisticsFacade
 {
 public:
     StatisticsApplicationService(IStatisticsRepository &repository,

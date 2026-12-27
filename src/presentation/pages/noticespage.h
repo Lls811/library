@@ -3,7 +3,7 @@
 
 // 队员 4：系统公告管理与展示。
 
-#include "application/NoticeApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 
 #include <QDateTime>
 #include <QList>
@@ -21,7 +21,7 @@ class NoticesPage final : public QWidget
     Q_OBJECT
 
 public:
-    explicit NoticesPage(Application::NoticeApplicationService *service, QWidget *parent = nullptr);
+    explicit NoticesPage(Application::INoticeFacade *service, QWidget *parent = nullptr, bool loadOnCreate = true);
 
     void setSession(const Library::Session &session);
 
@@ -39,7 +39,7 @@ private slots:
     void loadSelection();
 
 private:
-    Application::NoticeApplicationService *service = nullptr;
+    Application::INoticeFacade *service = nullptr;
     Library::Session session;
     QTableWidget *table = nullptr;
     QLabel *emptyHint = nullptr;

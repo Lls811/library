@@ -5,6 +5,7 @@
 
 #include <QWidget>
 
+namespace Library::Application { class IRemoteSession; }
 class QListWidget;
 class QLineEdit;
 class QComboBox;
@@ -18,6 +19,7 @@ class BooksPage final : public QWidget
     Q_OBJECT
 public:
     explicit BooksPage(const QList<Book> &books, QWidget *parent = nullptr);
+    void setCoverSource(Library::Application::IRemoteSession *source);
     void setBooks(const QList<Book> &books);
     void refresh();
     void setCategoryFilter(const QString &category);
@@ -27,6 +29,9 @@ signals:
     void bookSelected(int bookId);
 
 private:
+    void loadVisibleCovers();
+    Library::Application::IRemoteSession *coverSource = nullptr;
+    int generation = 0;
     QList<Book> books;
     QLineEdit *searchEdit = nullptr;
     QComboBox *categoryFilter = nullptr;

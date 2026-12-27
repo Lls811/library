@@ -5,7 +5,7 @@
 // + 排名明细表（统一分页 / 空态 / 失败态）+ 时间范围筛选。
 // 所有数据来自 StatisticsApplicationService，不编造、不写 SQL。
 
-#include "application/StatisticsApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "common/Session.h"
 
 #include <QWidget>
@@ -28,8 +28,8 @@ class StatisticsPage final : public QWidget
     Q_OBJECT
 
 public:
-    explicit StatisticsPage(Application::StatisticsApplicationService *service,
-                            QWidget *parent = nullptr);
+    explicit StatisticsPage(Application::IStatisticsFacade *service,
+                            QWidget *parent = nullptr, bool loadOnCreate = true);
 
     void setSession(const Library::Session &session);
 
@@ -44,7 +44,7 @@ private:
     void applyTopBooks(const QList<QPair<QString, int>> &items);
     void showFailure(const QString &message);
 
-    Application::StatisticsApplicationService *service = nullptr;
+    Application::IStatisticsFacade *service = nullptr;
     Library::Session session;
     int rangeDays = 30;
 

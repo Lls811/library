@@ -166,7 +166,7 @@ std::optional<Book> BookApplicationService::findBook(int bookId) const
 QueryResult<StockSummary> BookApplicationService::summary() const
 {
     QList<Book> all;
-    const auto listed = books.list(all);
+    const auto listed = books.listMetadata(all);
     if (!listed.ok) return QueryResult<StockSummary>::failure(listed);
     StockSummary result;
     for (const auto &book : all) {
@@ -183,7 +183,7 @@ int BookApplicationService::nextBookId() const
 {
     int maxId = 1000;
     QList<Book> all;
-    if (books.list(all).ok) {
+    if (books.listMetadata(all).ok) {
         for (const auto &book : all) maxId = qMax(maxId, book.id);
     }
     return maxId + 1;
@@ -193,7 +193,7 @@ QStringList BookApplicationService::categoryOptions() const
 {
     QStringList result;
     QList<Book> all;
-    if (!books.list(all).ok) return result;
+    if (!books.listMetadata(all).ok) return result;
     for (const auto &book : all) {
         const auto category = book.category.trimmed();
         if (category.isEmpty()) continue;

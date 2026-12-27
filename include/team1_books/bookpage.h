@@ -26,7 +26,7 @@ class BookPage : public QWidget
 public:
     BookPage(BookService &bookService, KindService &kindService, QWidget *parent = nullptr);
 
-    // 读者端只读：隐藏新增、编辑、下架、删除等写操作。
+    // 读者端只读：禁用编辑、下架、删除等写操作；当前页面不再提供新增图书入口。
     void setManagementEnabled(bool enabled);
 
     // 下架前检查是否仍有未归还借阅记录。
@@ -48,7 +48,6 @@ signals:
 
 private slots:
     void applyFilter();
-    void addBook();
     void editBook();
     void archiveBook();
     void restoreBook();
@@ -80,7 +79,6 @@ private:
     QLabel *detailState = nullptr;
     QLabel *detailKindInfo = nullptr;
 
-    QPushButton *addButton = nullptr;
     QPushButton *editButton = nullptr;
     QPushButton *archiveButton = nullptr;
     QPushButton *restoreButton = nullptr;

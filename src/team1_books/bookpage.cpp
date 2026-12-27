@@ -70,7 +70,7 @@ BookPage::BookPage(BookService &books, KindService &kinds, QWidget *parent)
     summaryLabel = new QLabel;
     summaryLabel->setStyleSheet(QStringLiteral("color:#64777D;"));
 
-    addButton = makeButton(QStringLiteral("新增图书"));
+    // 按当前展示需求，管理页不提供“新增图书”入口。
     editButton = makeButton(QStringLiteral("编辑"));
     archiveButton = makeButton(QStringLiteral("下架"));
     restoreButton = makeButton(QStringLiteral("恢复上架"));
@@ -78,7 +78,6 @@ BookPage::BookPage(BookService &books, KindService &kinds, QWidget *parent)
 
     actions->addWidget(summaryLabel);
     actions->addStretch();
-    actions->addWidget(addButton);
     actions->addWidget(editButton);
     actions->addWidget(archiveButton);
     actions->addWidget(restoreButton);
@@ -147,7 +146,6 @@ BookPage::BookPage(BookService &books, KindService &kinds, QWidget *parent)
     connect(availableOnly, &QCheckBox::toggled, this, &BookPage::applyFilter);
     connect(showArchived, &QCheckBox::toggled, this, &BookPage::applyFilter);
 
-    connect(addButton, &QPushButton::clicked, this, &BookPage::addBook);
     connect(editButton, &QPushButton::clicked, this, &BookPage::editBook);
     connect(archiveButton, &QPushButton::clicked, this, &BookPage::archiveBook);
     connect(restoreButton, &QPushButton::clicked, this, &BookPage::restoreBook);
@@ -167,7 +165,7 @@ BookPage::BookPage(BookService &books, KindService &kinds, QWidget *parent)
 void BookPage::setManagementEnabled(bool enabled)
 {
     managementEnabled = enabled;
-    QPushButton *buttons[] = {addButton, editButton, archiveButton, restoreButton, removeButton};
+    QPushButton *buttons[] = {editButton, archiveButton, restoreButton, removeButton};
     for (QPushButton *button : buttons) {
         if (button != nullptr) {
             button->setEnabled(enabled);
@@ -365,22 +363,6 @@ void BookPage::updateDetails()
             QStringLiteral("分类说明：%1")
                 .arg(kind->description.isEmpty() ? QStringLiteral("（暂无）")
                                                  : kind->description));
-    }
-}
-
-void BookPage::addBook()
-{
-    Book book; //编号为 0，由 BookService 自动分配
-    if (!showBookDialog(book, QStringLiteral("新增图书"))) {
-        return;
-    }
-
-    const auto result = bookService.addBook(book);
-    showResult(result);
-    if (result.ok) {
-        refresh();
-        refreshKinds();
-        emit booksChanged();
     }
 }
 

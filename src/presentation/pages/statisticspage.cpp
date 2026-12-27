@@ -63,7 +63,7 @@ QTableWidget *makeRankTable(const QStringList &headers)
 
 } // namespace
 
-StatisticsPage::StatisticsPage(Application::StatisticsApplicationService *service, QWidget *parent)
+StatisticsPage::StatisticsPage(Application::IStatisticsFacade *service, QWidget *parent, bool loadOnCreate)
     : QWidget(parent), service(service)
 {
     Style::applyPageStyle(this);
@@ -187,7 +187,7 @@ StatisticsPage::StatisticsPage(Application::StatisticsApplicationService *servic
     root->addWidget(statusLabel);
 
     scroll->setWidget(content);
-    refresh();
+    if (loadOnCreate) refresh();
 }
 
 void StatisticsPage::applyRange(int days)

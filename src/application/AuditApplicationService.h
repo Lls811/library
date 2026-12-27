@@ -2,6 +2,7 @@
 #define LIBRARY_APPLICATION_AUDITAPPLICATIONSERVICE_H
 
 #include "application/Authorization.h"
+#include "application/contracts/PresentationContracts.h"
 #include "application/dto/AuditRecord.h"
 #include "application/ports/Repositories.h"
 #include "common/OperationResult.h"
@@ -16,7 +17,7 @@ namespace Library::Application {
 
 using AuditEntry = Library::AuditRecord;
 
-class AuditApplicationService
+class AuditApplicationService : public IAuditFacade
 {
 public:
     AuditApplicationService(IAuditRepository &repository,

@@ -45,6 +45,7 @@ class MySqlStatisticsRepository final : public Application::IStatisticsRepositor
 public:
     explicit MySqlStatisticsRepository(MySqlConnection &connection);
     OperationResult loadBooks(QList<Book> &books) const override;
+    OperationResult loadRecommendedCovers(QList<Book> &books) const override;
     OperationResult loadLoans(QList<Loan> &loans) const override;
     OperationResult loadReaders(QList<Reader> &readers) const override;
     OperationResult loadWorkers(QList<Worker> &workers) const override;

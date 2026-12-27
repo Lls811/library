@@ -42,7 +42,7 @@ QPushButton *makeButton(const QString &text, const QString &kind = {})
 } // namespace
 
 WorkerManagementPage::WorkerManagementPage(
-    Library::Application::UserApplicationService &service, QWidget *parent)
+    Library::Application::IUserFacade &service, QWidget *parent, bool loadOnCreate)
     : QWidget(parent), workerService(service)
 {
     auto *layout = new QVBoxLayout(this);
@@ -215,7 +215,7 @@ WorkerManagementPage::WorkerManagementPage(
         if (editButton && editButton->isEnabled()) editWorker();
     });
 
-    refresh();
+    if (loadOnCreate) refresh();
 }
 
 void WorkerManagementPage::setSession(const Library::Session &currentSession)

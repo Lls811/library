@@ -68,6 +68,7 @@ OperationResult DashboardApplicationService::load(const Session &actor,
         return left.id > right.id;
     });
     if (activeBooks.size() > 8) activeBooks = activeBooks.mid(0, 8);
+    if (auto op = repository.loadRecommendedCovers(activeBooks); !op.ok) return op;
     result.recommendedBooks = activeBooks;
 
     snapshot = result;

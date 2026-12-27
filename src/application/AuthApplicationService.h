@@ -2,13 +2,14 @@
 #define LIBRARY_APPLICATION_AUTHAPPLICATIONSERVICE_H
 
 #include "application/Authorization.h"
+#include "application/contracts/PresentationContracts.h"
 #include "application/ports/Repositories.h"
 #include "common/OperationResult.h"
 #include "common/Session.h"
 
 namespace Library::Application {
 
-class AuthApplicationService final : public IAuthorizationService
+class AuthApplicationService final : public IAuthorizationService, public IAuthFacade
 {
 public:
     explicit AuthApplicationService(IAuthenticationRepository &repository);

@@ -1,4 +1,5 @@
 #include "common/DataRevisions.h"
+#include "network/ClientStartup.h"
 #include "infrastructure/ApplicationServices.h"
 #include "infrastructure/config/ConnectionSettings.h"
 #include "infrastructure/mysql/DatabaseRevisionWatcher.h"
@@ -17,6 +18,7 @@
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    Q_INIT_RESOURCE(style);
     // 配置目录的稳定标识：%APPDATA%/BooksManagementSystem/Books Management System。
     QCoreApplication::setOrganizationName(QStringLiteral("BooksManagementSystem"));
     QCoreApplication::setApplicationName(QStringLiteral("Books Management System"));
@@ -32,6 +34,11 @@ int main(int argc, char *argv[])
             break;
         }
     }
+
+    const auto args = a.arguments();
+    const int mode = args.indexOf("--mode");
+    if ((mode >= 0 && args.value(mode + 1) == "remote") || args.contains("--server"))
+        return runRemoteClient(a);
 
     // 首次运行采集连接参数并保存；此后每次启动自动读取，无需环境变量或启动脚本。
     // 已保存配置失效（如 MySQL 未启动、密码变更）时弹出向导让用户修正。
@@ -60,6 +67,7 @@ int main(int argc, char *argv[])
     }
 
     MainWindow w(container.registry(), startup, initialRevisions, revisionError);
+    w.configureDatabase = [&w] { return DatabaseSetupDialog::configure(&w); };
     QThread syncThread;
     DatabaseRevisionWatcher *watcher = nullptr;
     if (startup.ok && revisionError.isEmpty()) {

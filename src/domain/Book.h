@@ -24,6 +24,7 @@ struct Book {
     QStringList tags;
     bool archived = false;
     QByteArray coverData; // 封面图片字节，持久化在数据库 books.cover_data 中
+    QString version; // 网络编辑时随原始记录返回的版本标识
 };
 
 namespace Library {

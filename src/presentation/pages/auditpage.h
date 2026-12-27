@@ -5,7 +5,7 @@
 // 日志由 MainWindow 在关键操作（登录、借书、还书、新增图书）后调用 record() 写入。
 // 只保留最近 500 条。
 
-#include "application/AuditApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 
 #include <QDateTime>
 #include <QList>
@@ -23,7 +23,7 @@ class AuditPage final : public QWidget
     Q_OBJECT
 
 public:
-    explicit AuditPage(Application::AuditApplicationService *service, QWidget *parent = nullptr);
+    explicit AuditPage(Application::IAuditFacade *service, QWidget *parent = nullptr, bool loadOnCreate = true);
 
     void setSession(const Library::Session &session);
 
@@ -34,7 +34,7 @@ private slots:
     void clearAll();
 
 private:
-    Application::AuditApplicationService *service = nullptr;
+    Application::IAuditFacade *service = nullptr;
     Library::Session session;
     QLineEdit *filterEdit = nullptr;
     QPushButton *clearFilterButton = nullptr;

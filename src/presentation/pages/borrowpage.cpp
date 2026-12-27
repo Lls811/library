@@ -71,11 +71,11 @@ QString stateText(ReservationState state)
 
 } // namespace
 
-BorrowPage::BorrowPage(Application::LoanApplicationService &service, QWidget *parent)
+BorrowPage::BorrowPage(Application::ILoanFacade &service, QWidget *parent, bool loadOnCreate)
     : QWidget(parent), service(service)
 {
     buildUi();
-    applySession();
+    if (loadOnCreate) applySession();
 }
 
 void BorrowPage::buildUi()

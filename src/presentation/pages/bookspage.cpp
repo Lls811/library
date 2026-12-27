@@ -1,6 +1,9 @@
 #include "presentation/widgets/bookcover.h"
 #include "presentation/pages/bookspage.h"
 
+#include "application/ApplicationServices.h"
+#include <QScrollBar>
+#include <QTimer>
 #include <QComboBox>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -114,6 +117,33 @@ BooksPage::BooksPage(const QList<Book> &initialBooks, QWidget *parent)
     refresh();
 }
 
+void BooksPage::setCoverSource(Library::Application::IRemoteSession *source)
+{
+    coverSource = source;
+    connect(bookList->verticalScrollBar(), &QScrollBar::valueChanged, this, &BooksPage::loadVisibleCovers);
+    connect(bookList->verticalScrollBar(), &QScrollBar::rangeChanged, this, &BooksPage::loadVisibleCovers);
+}
+
+void BooksPage::loadVisibleCovers()
+{
+    if (!coverSource || !isVisible()) return;
+    const auto viewport = bookList->viewport()->rect();
+    for (int i = 0; i < bookList->count(); ++i) {
+        auto *item = bookList->item(i);
+        if (item->data(Qt::UserRole + 2).toBool() || !viewport.intersects(bookList->visualItemRect(item)))
+            continue;
+        item->setData(Qt::UserRole + 2, true);
+        const auto id = item->data(Qt::UserRole).toInt();
+        coverSource->coverAsync(id, this, [this, i, id, request = generation](QByteArray bytes) {
+            if (request != generation || bytes.isEmpty()) return;
+            Book book;
+            book.id = id;
+            book.coverData = bytes;
+            if (auto *row = bookList->item(i)) row->setIcon(bookIcon(book, bookList->iconSize()));
+        });
+    }
+}
+
 void BooksPage::setBooks(const QList<Book> &newBooks)
 {
     books = newBooks;
@@ -128,6 +158,8 @@ void BooksPage::setCategories(const QStringList &categories)
 
 void BooksPage::refresh()
 {
+    ++generation;
+    if (coverSource) QTimer::singleShot(0, this, &BooksPage::loadVisibleCovers);
     const QString query = searchEdit->text().trimmed();
     const QString selectedCategory = categoryFilter->currentData().toString();
     const int selectedAvailability = availabilityFilter->currentData().toInt();

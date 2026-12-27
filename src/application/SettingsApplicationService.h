@@ -2,6 +2,7 @@
 #define LIBRARY_APPLICATION_SETTINGSAPPLICATIONSERVICE_H
 
 #include "application/Authorization.h"
+#include "application/contracts/PresentationContracts.h"
 #include "application/contracts/ServiceContracts.h"
 #include "application/dto/SystemInformation.h"
 #include "application/ports/Repositories.h"
@@ -10,7 +11,7 @@
 
 namespace Library::Application {
 
-class SettingsApplicationService final : public IInformationService
+class SettingsApplicationService final : public IInformationService, public ISettingsFacade
 {
 public:
     SettingsApplicationService(ISettingsRepository &repository,

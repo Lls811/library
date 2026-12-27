@@ -1,6 +1,6 @@
 #include "presentation/pages/readermanagementpage.h"
 
-#include "application/UserApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "presentation/widgets/mainwindow_ui.h"
 #include "presentation/widgets/tablekit.h"
 
@@ -14,7 +14,7 @@
 #include <QVBoxLayout>
 
 ReaderManagementPage::ReaderManagementPage(
-    Library::Application::UserApplicationService &service, QWidget *parent)
+    Library::Application::IUserFacade &service, QWidget *parent, bool loadOnCreate)
     : QWidget(parent), userService(service)
 {
     auto *layout = new QVBoxLayout(this);
@@ -106,7 +106,7 @@ ReaderManagementPage::ReaderManagementPage(
         changePassword->setEnabled(selected);
         syncBlacklistButton();
     });
-    refresh();
+    if (loadOnCreate) refresh();
 }
 
 std::optional<Reader> ReaderManagementPage::selectedReader()

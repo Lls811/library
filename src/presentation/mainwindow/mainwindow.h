@@ -46,6 +46,9 @@ public:
                const DataRevisions &initialRevisions,
                const QString &revisionError, QWidget *parent = nullptr);
     ~MainWindow() override;
+    std::function<bool()> configureDatabase;
+    void expireSession();
+    static constexpr int RestartLogin = 73;
 
 public slots:
     void syncRemoteChanges(qint64 core, qint64 settings, qint64 notices, qint64 audit);
@@ -66,6 +69,9 @@ private slots:
     void focusGlobalSearch();
 
 private:
+    void completeLogin(const Library::OperationResult &authentication, const Library::Session &session);
+    void loadCatalog();
+    int catalogRequest = 0;
     void loadData(const Library::OperationResult &startupResult,
                   const DataRevisions &initialRevisions,
                   const QString &revisionError);

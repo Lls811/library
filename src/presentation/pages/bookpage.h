@@ -4,7 +4,7 @@
 // 队员 1：图书管理页面。
 // 页面只负责界面展示和用户交互，所有业务校验都交给 BookApplicationService。
 
-#include "application/BookApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "common/Session.h"
 
 #include <QWidget>
@@ -24,7 +24,7 @@ class BookPage : public QWidget
     Q_OBJECT
 
 public:
-    explicit BookPage(Application::BookApplicationService &service, QWidget *parent = nullptr);
+    explicit BookPage(Application::IBookFacade &service, QWidget *parent = nullptr, bool loadOnCreate = true);
 
     void setSession(const Library::Session &session);
 
@@ -58,7 +58,7 @@ private:
     void showResult(const OperationResult &result);
     bool confirm(const QString &title, const QString &text);
 
-    Application::BookApplicationService &bookService;
+    Application::IBookFacade &bookService;
     Library::Session session;
 
     QLineEdit *searchEdit = nullptr;

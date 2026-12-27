@@ -1,7 +1,7 @@
 #ifndef LIBRARY_COMMON_DASHBOARDPAGE_H
 #define LIBRARY_COMMON_DASHBOARDPAGE_H
 
-#include "application/LoanApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "application/dto/DashboardSnapshot.h"
 #include "common/Session.h"
 

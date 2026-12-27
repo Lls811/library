@@ -1,6 +1,7 @@
 #ifndef LIBRARY_APPLICATION_NOTIFICATIONAPPLICATIONSERVICE_H
 #define LIBRARY_APPLICATION_NOTIFICATIONAPPLICATIONSERVICE_H
 
+#include "application/contracts/PresentationContracts.h"
 #include "application/dto/NotificationSnapshot.h"
 #include "application/ports/Repositories.h"
 #include "common/OperationResult.h"
@@ -9,7 +10,7 @@
 
 namespace Library::Application {
 
-class NotificationApplicationService
+class NotificationApplicationService : public INotificationFacade
 {
 public:
     NotificationApplicationService(ILoanRepository &loans, INoticeRepository &notices,

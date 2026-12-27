@@ -11,9 +11,11 @@
 | 认证与用户 | `LoginPage`、`ReaderManagementPage`、`WorkerManagementPage` | `AuthApplicationService`、`UserApplicationService` | `MySqlAuthenticationRepository`、`MySqlUserRepository` | `users`、`users_profile`、`readers`、`workers`、角色表 |
 | 统计与系统运营 | `DashboardPage`、`StatisticsPage`、`SettingsPage`、`NoticesPage`、`AuditPage` | `StatisticsApplicationService`、`SettingsApplicationService`、`NoticeApplicationService`、`AuditApplicationService`、`DashboardApplicationService`、`NotificationApplicationService` | `MySqlStatisticsRepository`、`MySqlSettingsRepository`、`MySqlNoticeRepository`、`MySqlAuditRepository` | `system_settings`、`notices`、`audit_logs` |
 
-所有写操作都接收 `Session` 操作者并通过 `IAuthorizationService` 在应用服务入口强制授权；所有列表/分页读取返回 `QueryResult<T>`，失败时向上传播，不把错误显示成空数据。领域模型位于 `src/domain/`，公共结果/分页/会话位于 `src/common/`。
+业务写方法接收 `Session`，在应用服务入口校验权限。网络版由服务端从令牌恢复操作者；所有列表/分页读取返回 `QueryResult<T>`，失败时向上传播，不把错误显示成空数据。领域模型位于 `src/domain/`，公共结果/分页/会话位于 `src/common/`。
 
 ## 2. 图书与分类
+
+网络版用 `GET /books` 分页读取目录元数据，按需获取封面。编辑图书前读取详情并保留 `version`，提交旧版本会收到 409，应重新读取后核对改动。
 
 - **浏览**：目录支持分类、书名/作者/出版社/ISBN、可借/下架筛选；详情展示元数据、数据库封面、可借状态、借阅/预约入口。封面由 `BookCover` 公共控件从 `Book.coverData` 渲染，无封面时显示占位。
 - **管理**：`BookPage` 支持新增、编辑、下架/恢复、删除前的表单校验；编辑框可选择/清除封面图片并预览，图片压缩后写入 `books.cover_data`（`cover_path` 只存文件名），多客户端看到同一张封面；`KindPage` 支持分类新增、编辑、启停、删除：主操作按钮为「保存分类」，清空输入的按钮明确叫「清空表单」（不会写库），新增成功后保持「新增分类」模式并清空表单，编码/名称重复或无权管理时弹出明确原因，不会表现为「点了保存没反应」。
@@ -42,7 +44,7 @@
 - `LoanApplicationService::borrowBook/returnBook/renewBook/reserveBook/cancelReservation` 都要求显式 `Session`；`canActForReader` 限制读者只能操作本人（业务层仍允许馆员代读者办理，但桌面端馆员借阅管理页不再暴露代办入口）；管理员不再处理借阅/预约。
 - `searchLoans(session, BorrowQuery)` 返回 `QueryResult<LoanView>`；`status=4` 的七天内到期筛选在应用层完成，并强制读者范围。`currentLoans`、`reservations` 返回 `QueryResult`。
 - `overview(session, readerId)` 返回 `LoanOverview`：当前借阅数、七天内到期数、逾期数、可借册数；`BorrowPage` 只渲染结果。
-- 管理员不具备借阅业务权限（统计员角色已移除）；读者篡改 `readerId` 查询参数也会被强制限定为本人。
+- 管理员不具备借阅业务权限（统计员角色已移除）；本地查询将读者范围限定为本人。网络版读者传入其他人的 `readerId` 时，服务端拒绝并返回 403。
 - 右上角通知由 `NotificationApplicationService` 统一计算逾期和七天内到期提醒；借阅成功后页面发出 `loansChanged`，主窗口刷新首页、图书目录和通知。
 
 ### 3.3 页面与测试
@@ -69,7 +71,7 @@
 
 - `AuthApplicationService::authenticate` 校验用户名/密码、账号启用/黑名单状态，构建 `Session` 并记录最后登录时间；失败不会遗留已认证会话。
 - `AuthApplicationService` 实现 `IAuthorizationService`：`canManageBooks`/`canManageReaders`（仅馆员）、`canManageWorkers`（管理员，含超级管理员）、`canManageAdministrators`（仅初始超级管理员）、`canManageWorker`/`canAssignWorkerRole`（管理员维护馆员；管理员账号仅超级管理员）、`canViewStatistics`（馆员/管理员）、`canActForReader`（读者本人或馆员）。
-- `LoginPage`/`MainWindow` 只根据权限结果显示导航和操作入口；真正的拒绝发生在应用服务。
+- `LoginPage` 和 `MainWindow` 根据权限控制入口。单机版由应用服务校验权限。网络版由 [Api.cpp](../src/server/Api.cpp) 对受保护请求重新校验账号与角色，应用服务继续检查业务权限。无效会话返回 401，越权返回 403。
 - 主要文件：`src/domain/AccountSecurity.*`、`src/application/AuthApplicationService.*`、`src/application/UserApplicationService.*`、`src/infrastructure/repositories/MySqlUserRepository.*`、`MySqlAuthenticationRepository.*`、`src/presentation/pages/{loginpage,readermanagementpage,workermanagementpage}.*`。
 - 测试：`authapplicationservice_test`、`team3_users_test`、`application_quality_test`、`page_widgets_test` 覆盖登录失败、角色权限矩阵、超级管理员边界、读者自助、重复账号、密码验证以及人员修改后的数据库/页面刷新。
 
@@ -100,12 +102,13 @@
 - `AuditApplicationService::record(session, action, detail)` 由已认证会话调用，写入当前操作者显示名、动作、详情和时间；`entries()` / `page()` 返回 `QueryResult<AuditEntry>`，支持关键字过滤；`clear()` 仅管理员可调用。
 - 日志持久化到 `audit_logs`，仓储保留最近 500 条；`AuditPage` 支持过滤、清除筛选、空状态和清空确认。
 - 主要文件：`src/application/{Statistics,Settings,Notice,Audit,Dashboard,Notification}ApplicationService.*`、`src/infrastructure/repositories/MySqlSystemRepository.*`、`src/presentation/pages/{statisticspage,settingspage,noticespage,auditpage,dashboardpage}.*`。
-- SQL 注入：`sql/library_mvp.sql` 只注入有登录账号的演示人员（读者 `id=2` 和初始超级管理员 `id=10000`），不再注入无账号读者及其关联借阅记录。
+- 网络版由服务端在业务成功后追加日志。服务端拒绝客户端提交的审计事件，日志失败不会撤销已提交的业务。
+- 初始化脚本 `sql/library_mvp.sql` 只注入有登录账号的演示人员（读者 `id=2` 和初始超级管理员 `id=10000`），不再注入无账号读者及其关联借阅记录。
 - 测试：`team4_statistics_test`、`application_quality_test`、`page_widgets_test`。
 
 ## 6. 已知边界
 
 - 后台没有自动预约过期任务：`Ready` 待取书不会超时自动取消，也不锁定具体馆藏副本。
 - 逾期罚金实时计算，不落库为罚款账单，也不提供缴费流程。
-- 当前没有远程服务端鉴权；桌面应用内的授权规则不能替代数据库网络隔离。
+- 单机版依赖可信桌面环境。网络版使用服务端会话鉴权，HTTP 明文传输仅适用于可信内网。部署及网络集成测试见[网络版指南](./network.md)。
 - 首页/通知/借阅概览的读模型已下沉，但管理页面（如图书管理、馆员列表）当前只加载第一页（最多 100 条），UI 尚未提供分页器。

@@ -32,6 +32,11 @@ void MainWindow::loadData(const Library::OperationResult &startupResult,
                           const DataRevisions &initialRevisions,
                           const QString &revisionError)
 {
+    if (services.remote) {
+        dataLoaded = true;
+        statusBar()->showMessage("网络模式 · 请登录");
+        return;
+    }
     if (!startupResult.ok) {
         lastDataError = startupResult.message;
         statusBar()->showMessage("数据库连接失败：" + startupResult.message, 15000);
@@ -56,15 +61,31 @@ void MainWindow::loadData(const Library::OperationResult &startupResult,
 
 void MainWindow::refreshLoadedData()
 {
+    if (services.remote && mainContent) {
+        loadCatalog();
+        auto *current = mainContent->currentWidget();
+        if (current == dashboardPage) refreshDashboard();
+        else refreshNotifications();
+        if (current == bookManagementPage) {
+            bookManagementPage->refreshKinds();
+            bookManagementPage->refresh();
+        }
+        if (current == kindPage) kindPage->refresh();
+        if (current == borrowPage) borrowPage->refresh();
+        if (current == readerManagementPage) readerManagementPage->refresh();
+        if (current == workerManagementPage) workerManagementPage->refresh();
+        if (current == statisticsPage) statisticsPage->refresh();
+        return;
+    }
     refreshBooks();
     refreshLoans();
-    if (readerManagementPage) {
+    if (readerManagementPage && services.authService.canManageReaders(appContext.session())) {
         readerManagementPage->refresh();
     }
-    if (workerManagementPage) {
+    if (workerManagementPage && services.authService.canManageWorkers(appContext.session())) {
         workerManagementPage->refresh();
     }
-    if (statisticsPage) {
+    if (statisticsPage && services.authService.canViewStatistics(appContext.session())) {
         statisticsPage->refresh();
     }
 }
@@ -86,7 +107,7 @@ void MainWindow::syncRemoteChanges(qint64 core, qint64 settings,
             statusBar()->showMessage("远端系统设置刷新失败：" + result.message, 10000);
         } else {
             observedRevisions.settings = latest.settings;
-            if (borrowPage) {
+            if (borrowPage && (!services.remote || borrowPage->isVisible())) {
                 borrowPage->refresh();
             }
             if (settingsPage) {
@@ -97,14 +118,14 @@ void MainWindow::syncRemoteChanges(qint64 core, qint64 settings,
 
     if (latest.notices != observedRevisions.notices) {
         refreshNotifications();
-        if (noticesPage) {
+        if (noticesPage && (!services.remote || noticesPage->isVisible()) && services.authService.canManageWorkers(appContext.session())) {
             noticesPage->refresh();
         }
         observedRevisions.notices = latest.notices;
     }
 
     if (latest.audit != observedRevisions.audit) {
-        if (auditPage) {
+        if (auditPage && (!services.remote || auditPage->isVisible())) {
             auditPage->refresh();
         }
         observedRevisions.audit = latest.audit;
@@ -231,6 +252,11 @@ DashboardPage *MainWindow::createDashboardPage()
     connect(page, &DashboardPage::bookSelected, this,
             [this](int bookId, const QString &category) {
         detailPage->setReturnCategory(category);
+        if (services.remote) {
+            const auto book = services.bookService.findBook(bookId);
+            if (!book) return error("未能获取图书详情。");
+            detailPage->setBooks({*book});
+        }
         if (detailPage->showBook(bookId)) {
             mainContent->setCurrentWidget(detailPage);
         }
@@ -307,6 +333,7 @@ void MainWindow::showBorrowPage()
 
 void MainWindow::audit(const QString &action, const QString &detail)
 {
+    if (services.remote) return; // 远程操作由服务端记录。
     const auto result = services.auditService.record(appContext.session(), action, detail);
     if (!result.ok) {
         statusBar()->showMessage("操作日志保存失败：" + result.message, 10000);

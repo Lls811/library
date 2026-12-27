@@ -1,7 +1,7 @@
 #ifndef LIBRARY_PRESENTATION_WORKERMANAGEMENTPAGE_H
 #define LIBRARY_PRESENTATION_WORKERMANAGEMENTPAGE_H
 
-#include "application/UserApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "common/Session.h"
 #include "domain/User.h"
 
@@ -18,8 +18,8 @@ class WorkerManagementPage final : public QWidget
 {
     Q_OBJECT
 public:
-    explicit WorkerManagementPage(Library::Application::UserApplicationService &workerService,
-                                  QWidget *parent = nullptr);
+    explicit WorkerManagementPage(Library::Application::IUserFacade &workerService,
+                                  QWidget *parent = nullptr, bool loadOnCreate = true);
 
     void refresh();
     void setSession(const Library::Session &session);
@@ -51,7 +51,7 @@ private:
     QString roleText(Library::WorkerRole role) const;
     QString statusText(bool enabled) const;
 
-    Library::Application::UserApplicationService &workerService;
+    Library::Application::IUserFacade &workerService;
     Library::Session session;
 
     QLineEdit *searchEdit = nullptr;

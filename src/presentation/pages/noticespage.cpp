@@ -30,7 +30,7 @@ constexpr auto kDatabaseMigrationKey = "noticesMigratedToDatabase";
 
 namespace Library::Presentation {
 
-NoticesPage::NoticesPage(Application::NoticeApplicationService *service, QWidget *parent)
+NoticesPage::NoticesPage(Application::INoticeFacade *service, QWidget *parent, bool loadOnCreate)
     : QWidget(parent), service(service)
 {
     Style::applyPageStyle(this);
@@ -108,7 +108,7 @@ NoticesPage::NoticesPage(Application::NoticeApplicationService *service, QWidget
     connect(publishButton, &QPushButton::clicked, this, &NoticesPage::togglePublished);
     connect(table, &QTableWidget::itemSelectionChanged, this, &NoticesPage::loadSelection);
 
-    refresh();
+    if (loadOnCreate) refresh();
 }
 
 void NoticesPage::setSession(const Library::Session &currentSession)

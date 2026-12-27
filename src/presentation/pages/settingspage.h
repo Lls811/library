@@ -3,7 +3,7 @@
 
 // 队员 4：系统设置页面（开闭馆时间、借阅期限、续借次数、逾期罚金）。
 
-#include "application/SettingsApplicationService.h"
+#include "application/contracts/PresentationContracts.h"
 #include "common/Session.h"
 
 #include <QWidget>
@@ -21,7 +21,7 @@ class SettingsPage final : public QWidget
     Q_OBJECT
 
 public:
-    explicit SettingsPage(Application::SettingsApplicationService *service, QWidget *parent = nullptr);
+    explicit SettingsPage(Application::ISettingsFacade *service, QWidget *parent = nullptr);
 
     void setSession(const Library::Session &session);
 
@@ -39,7 +39,7 @@ private:
     void loadToUi();
     void clearErrors();
 
-    Application::SettingsApplicationService *service = nullptr;
+    Application::ISettingsFacade *service = nullptr;
     Library::Session session;
     QLineEdit *libraryNameEdit = nullptr;
     QTimeEdit *openingEdit = nullptr;

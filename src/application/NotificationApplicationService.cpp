@@ -40,7 +40,7 @@ OperationResult NotificationApplicationService::load(const Session &actor,
     }
 
     QList<Book> books;
-    if (const auto loaded = bookRepository.list(books); !loaded.ok) return loaded;
+    if (const auto loaded = bookRepository.listMetadata(books); !loaded.ok) return loaded;
     const auto loans = loadAllPages<Loan>(
         [this](const PageRequest &request, PageResult<Loan> &page) {
             return loanRepository.list(0, request, page);

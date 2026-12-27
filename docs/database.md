@@ -2,14 +2,14 @@
 
 本文说明 MySQL 初始化、连接配置、表职责、迁移、事务并发和多客户端同步。架构层次见 [architecture.md](./architecture.md)，业务规则见 [modules.md](./modules.md)。
 
-网络模式仅由服务端读取数据库凭据并执行迁移。部署入口参见[网络版指南](./network.md)。以下桌面连接向导和直接轮询说明适用于本地模式。
+网络模式仅由服务端读取数据库凭据并执行迁移。部署入口参见[网络版指南](./network.md)。
 
 ## 1. 环境与初始化
 
-系统使用 Qt `QMYSQL` 驱动连接 MySQL/MariaDB（不需要 ODBC），默认数据库名为 `library_mvp`。先准备 MySQL Server，再执行初始化脚本：
+系统使用 Qt `QMYSQL` 驱动连接 MySQL/MariaDB（不需要 ODBC），默认数据库名为 `library_mvp`。若要初始化全新演示库，请先启动 MySQL Server，在仓库根目录用 PowerShell 执行以下命令。已有业务库请先备份，跳过演示数据导入。
 
 ```powershell
-mysql -u root -p < sql\library_mvp.sql
+mysql -u root -p --default-character-set=utf8mb4 --execute="source sql/library_mvp.sql"
 ```
 
 [`sql/library_mvp.sql`](../sql/library_mvp.sql) 会创建数据库、业务表、权限目录和演示数据；只注入实际拥有登录账号的人员（读者 `id=2`、初始超级管理员 `id=10000`）。脚本包含 `INSERT IGNORE`，不会覆盖相同主键的已有数据；脚本末尾保留了创建专用应用账号的注释示例，请替换为唯一强密码后执行。应用账号至少需要目标数据库的 CRUD，以及首次迁移所需的 `CREATE`、`ALTER`、`INDEX` 权限。
@@ -22,6 +22,12 @@ mysql -u root -p < sql\library_mvp.sql
 数据库账号与应用登录账号是两套凭证；首次使用后应立即修改演示账号密码。
 
 ## 2. 应用连接配置
+
+### 2.1 网络版
+
+`LibraryServer` 强制使用环境变量。`LIBRARY_DB_USER`、`LIBRARY_DB_PASSWORD` 必填，主机、端口、库名默认分别为 `127.0.0.1`、`3306`、`library_mvp`。启动时检查连接和迁移，HTTP 工作线程各有独立的 Qt SQL 连接。`LibraryClient` 只配置服务地址。
+
+### 2.2 单机版
 
 **首次运行向导**：直接启动 `Books Management System.exe`（或 `.\scripts\run_library.ps1`），首次启动会弹出「首次连接数据库」向导，填写主机、端口、数据库名、用户名和密码；点击「测试连接」验证通过后保存。此后每次启动自动读取该配置，**无需设置临时环境变量，也无需运行脚本传参**。
 
@@ -36,21 +42,11 @@ mysql -u root -p < sql\library_mvp.sql
 - 已保存配置失效时（MySQL 未启动、密码变更等），启动阶段会自动弹出预填旧值的向导供修正；登录后管理员也可从右上角个人菜单「数据库连接设置…」修改，保存后重启应用完全生效。
 - 「测试连接」不通过时不会保存配置，可直接在向导内重试。删除上述 `database.ini` 即可恢复首次运行状态，或调用 `ConnectionSettings::clear()`。
 
-兼容旧部署方式：若没有保存配置，仍可回退读取 `LIBRARY_DB_HOST/PORT/NAME/USER/PASSWORD` 环境变量（集成测试 `mysql_connection_test` 走这条路径）；显式设置 `LIBRARY_DB_SOURCE=env` 可强制环境变量优先于已保存配置。
+兼容旧部署方式：若没有保存配置，仍可回退读取 `LIBRARY_DB_HOST/PORT/NAME/USER/PASSWORD` 环境变量；显式设置 `LIBRARY_DB_SOURCE=env` 可强制环境变量优先于已保存配置。
 
-`scripts/run_library.ps1` 现在只负责定位并启动可执行文件，可用 `-Executable <path>` 指定路径。不要把真实密码写入源码、脚本或 Git。缺少 `QMYSQL` 插件时，检查 Qt 的 `sqldrivers` 目录以及 `libmariadb.dll` 搜索路径。
+`scripts/run_library.ps1` 现在只负责定位并启动可执行文件，可用 `-Executable <path>` 指定路径。不要把真实密码写入源码、脚本或 Git。缺少 `QMYSQL` 插件时，检查 Qt 的 `sqldrivers` 目录以及驱动所需的 `libmysql.dll` 等运行库搜索路径。
 
-应用不会自动创建数据库，也不会回退到内置演示账号；空库必须先执行初始化 SQL。连接或迁移失败时会显示明确错误并阻止登录。
-
-本机曾以用户进程方式运行 MySQL 8.4；重启电脑后如服务未运行，可用以下方式启动（路径按实际安装调整）：
-
-```powershell
-$base = Join-Path $env:ProgramFiles "MySQL\MySQL Server 8.4"
-$data = Join-Path $env:LOCALAPPDATA "MySQL\library-feature-statistics\data"
-Start-Process -FilePath (Join-Path $base "bin\mysqld.exe") `
-  -ArgumentList "--basedir=$base", "--datadir=$data", "--port=3306", `
-    "--bind-address=127.0.0.1", "--mysqlx=0"
-```
+服务端和单机版启动前都需要已有的数据库。空库可由启动迁移创建表和初始超级管理员。需要演示图书及读者时，先在新库执行初始化 SQL。连接或迁移失败时，单机版阻止登录，服务端停止启动。
 
 ## 3. 数据模型
 
@@ -67,23 +63,30 @@ Start-Process -FilePath (Join-Path $base "bin\mysqld.exe") `
 
 ### 3.2 关系图
 
+**账号与角色**。一个账号可关联多种角色，角色再关联权限。
+
 ```mermaid
 erDiagram
-    USERS ||--o| USERS_PROFILE : "profile"
-    USERS ||--o{ USER_ROLES : "assigned"
-    ROLES ||--o{ USER_ROLES : "contains"
-    ROLES ||--o{ ROLE_PERMISSIONS : "grants"
-    PERMISSIONS ||--o{ ROLE_PERMISSIONS : "granted"
-    USERS ||--o| WORKERS : "staff"
-    USERS |o--o| READERS : "same id for reader"
-    READERS ||--o{ LOANS : "borrows"
-    BOOKS ||--o{ LOANS : "loaned"
-    READERS ||--o{ RESERVATIONS : "reserves"
-    BOOKS ||--o{ RESERVATIONS : "reserved"
-    KINDS ||--o{ BOOKS : "category name logical"
+    USERS ||--o| USERS_PROFILE : "资料"
+    USERS ||--o| WORKERS : "工作人员"
+    USERS ||--o{ USER_ROLES : "分配"
+    ROLES ||--o{ USER_ROLES : "角色"
+    ROLES ||--o{ ROLE_PERMISSIONS : "授权"
+    PERMISSIONS ||--o{ ROLE_PERMISSIONS : "权限"
 ```
 
-说明：
+**图书与流通**。虚线表示按业务字段匹配的关系，实线表示借阅和预约表的外键。
+
+```mermaid
+erDiagram
+    USERS |o..o| READERS : "相同编号"
+    READERS ||--o{ LOANS : "借阅"
+    READERS ||--o{ RESERVATIONS : "预约"
+    LOANS }o--|| BOOKS : "图书"
+    RESERVATIONS }o--|| BOOKS : "图书"
+    BOOKS }o..|| KINDS : "分类名称"
+```
+
 
 - `users_profile`、`workers` 通过用户 ID 关联 `users`；读者账号与 `readers` 业务记录使用相同 ID 对应。
 - `loans` 与 `reservations` 对 `readers`、`books` 有外键，防止引用不存在的读者/图书。
@@ -96,7 +99,7 @@ erDiagram
 `ApplicationServices::initialize()` 在打开连接后调用 `MigrationManager::migrate()`（见 `src/infrastructure/mysql/MigrationManager.cpp`）。迁移可重复执行：
 
 - `CREATE TABLE IF NOT EXISTS` 创建核心业务表、账号/角色权限表、系统设置/公告/日志表和 `data_revisions`；
-- 为旧库补齐图书详情列、`archived`、`cover_data`、`loans.renew_count` 等字段；封面图片在图书管理页选择后压缩（≤800×1200、≤4 MB，优先 Qt 内置 PNG 编码）随图书记录写入本地数据库，目录/详情/工作台/详情抽屉统一读取该字节渲染；
+- 为旧库补齐图书详情列、`archived`、`cover_data`、`loans.renew_count` 等字段；封面图片在图书管理页选择后压缩（≤800×1200、≤4 MB，优先 Qt 内置 PNG 编码）随图书记录写入 MySQL。网络版目录省略封面原图，客户端按需通过封面接口获取；
 - 检查并补齐借阅/预约外键；旧库中存在指向不存在读者或图书的孤立记录时迁移会失败并返回数据库错误，需要先备份和修复数据；
 - 将旧库中尚未登记的非空图书分类导入 `kinds`，并初始化角色/权限目录与数据版本行；
 - 补齐 `workers.is_super_admin` 列；旧库统计员账号转为馆员并移除 `statistician` 角色及其权限映射；管理员权限收紧为人员/系统管理与统计查看，馆员保留图书/读者/借阅权限；
@@ -116,20 +119,20 @@ erDiagram
 
 核心版本行串行化适合当前规模；若并发写显著增加，可把版本锁细化到更小的数据域或使用行级版本列。
 
+网络版另外在服务进程内协调并发读与串行写，编辑图书时校验详情接口返回的 `version`。两个客户端基于同一旧版本先后提交，过期提交返回 HTTP 409。服务端在业务提交后追加审计，日志写入与业务事务分开处理。
+
 ## 6. 多客户端刷新
 
-- `src/main.cpp` 在初始化成功后创建 `DatabaseRevisionWatcher`，放入独立 `QThread` 运行；该线程使用自己的 `MySqlConnection` 每 2 秒读取一次 `data_revisions`。
-- 发现版本变化时通过 `revisionsChanged(core, settings, notices, audit)` 信号通知 `MainWindow`：
-  - `core`：重新查询图书、借阅、读者、馆员、统计并刷新对应页面；
-  - `settings`：`SettingsApplicationService::reload()` 更新设置缓存，刷新借阅页与设置页；
-  - `notices`：刷新公告页和右上角通知中心；
-  - `audit`：刷新操作日志页。
-- 直接执行 SQL 或旧版本客户端不会自动递增 `data_revisions`，因此无法触发应用内同步和并发保护。请确保所有客户端使用当前版本。
-- 轮询线程错误通过 `errorOccurred` / `recovered` 信号显示在状态栏；`MainWindow` 不直接持有连接或线程对象。
+| 运行模式 | 版本读取路径 | 异常处理 |
+|---|---|---|
+| 单机 | `DatabaseRevisionWatcher` 在独立线程中使用自己的连接，每两秒读取一次版本 | `errorOccurred` 和 `recovered` 通知主窗口 |
+| 网络 | 登录后由 `ClientStartup.cpp` 约每两秒请求 `GET /api/v1/revisions`，服务端查询当前版本 | 失败时延长间隔至最多三十秒，401 时重新登录 |
+
+主窗口分别比较 `core`、`settings`、`notices`、`audit`，按[版本刷新表](./architecture.md#46-多客户端版本同步)更新缓存和页面。直接执行 SQL 若未同时递增版本，其他窗口无法通过轮询发现改动。
 
 ## 7. 验证
 
-默认关闭真实 MySQL 集成测试，普通构建运行 13 个使用内存仓储/Qt offscreen 的测试（含连接配置持久化测试）：
+默认关闭真实 MySQL 集成测试，普通构建运行 13 个无需 MySQL 的测试（含内存仓储、Qt 离屏页面、网络和连接配置）：
 
 ```powershell
 cmake -S . -B build
@@ -137,7 +140,9 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-需要验证当前配置的真实 MySQL 连接时启用：
+验证网络版时，按[构建与测试](./network.md#6-从源码构建和测试)运行 `python tests/network/integration.py build/network`。脚本使用构建目录中的临时 MySQL 实例，覆盖并发借阅、预约、权限和会话失效。最后一个参数应与实际构建目录一致。
+
+需要验证当前配置的真实 MySQL 连接时启用以下选项。
 
 ```powershell
 cmake -S . -B build -DLIBRARY_ENABLE_MYSQL_INTEGRATION_TESTS=ON

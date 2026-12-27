@@ -16,7 +16,7 @@
 
 | 责任域 | 核心职责 | 主要文件 | 对外协作接口 |
 |---|---|---|---|
-| 架构与集成 | 分层规则、公共契约、组合根、主窗口编排、构建/测试基础设施、发布集成 | `src/common/`、`src/domain/`、`src/application/contracts/`、`src/application/Authorization.h`、`src/application/ApplicationServices.h`、`src/infrastructure/ApplicationServices.*`、`src/infrastructure/remote/`、`src/presentation/mainwindow/`、`src/main.cpp`、`CMakeLists.txt` | 所有模块的公共接口、`PresentationContracts.h` 的 `I*Facade`、`ServiceRegistry`、构建目标 |
+| 架构与集成 | 分层规则、公共契约、组合根、主窗口编排、构建/测试基础设施、发布集成 | `src/common/`、`src/domain/`、`src/application/contracts/`、`src/application/Authorization.h`、`src/application/ApplicationServices.h`、`src/infrastructure/ApplicationServices.*`、`src/infrastructure/remote/`、`src/network/`、`src/server/`、`src/presentation/mainwindow/`、`src/main.cpp`、`CMakeLists.txt` | 所有模块的公共接口、`PresentationContracts.h` 的 `I*Facade`、`ServiceRegistry`、构建目标 |
 | 图书与分类 | 图书浏览/管理、分类维护、库存校验、下架/恢复、图书仓储与页面 | `BookApplicationService.*`、`MySqlBookRepository.*`、`presentation/pages/{bookspage,bookdetailpage,bookpage,kindpage}.*` | `IBookService`、`IKindService`、`BookQuery`、`StockSummary`、`Book/Kind` |
 | 借阅与预约 | 借还续借、预约队列、逾期/罚金、借阅筛选/概览、借阅仓储与页面 | `LoanApplicationService.*`、`MySqlLoanRepository.*`、`presentation/pages/borrowpage.*` | `IBorrowService`、`ILoanRepository`、`IReservationRepository`、`BorrowQuery`、`LoanView`、`LoanOverview` |
 | 认证与用户 | 登录、会话、授权策略、读者/馆员账号维护、密码安全、认证/用户仓储与页面 | `AuthApplicationService.*`、`UserApplicationService.*`、`AccountSecurity.*`、`MySqlUserRepository.*`、`MySqlAuthenticationRepository.*`、`presentation/pages/{loginpage,readermanagementpage,workermanagementpage}.*` | `IAuthorizationService`、`IUserService`、`IWorkerService`、`IReaderRepository`、`IUserRepository`、`Session` |
@@ -48,6 +48,8 @@
 - 新增错误码前先检查 `src/common/ErrorCode.h` 是否已有合适语义；保持 `Validation`、`NotFound`、`Conflict`、`Unauthenticated`、`Forbidden`、`Unavailable`、`Persistence` 的稳定含义。
 - 业务域窄接口放 `src/application/contracts/ServiceContracts.h`，表现层服务门面放同目录的 `PresentationContracts.h`（配套 DTO 在 `PresentationTypes.h`）；不要恢复旧的 `include/common/library_api.h` 聚合头。
 - 读取型 DTO 与服务实现解耦，例如 `DashboardSnapshot`、`NotificationSnapshot`、`LoanOverview`；不要把 `QWidget`、SQL 查询或连接对象放进应用层接口。
+
+涉及远程接口时，对照 `src/network/Json.cpp`、`RemoteServiceRegistry` 与 `src/server/Api.cpp` 检查字段和错误码。服务端根据令牌确认操作者，校验角色和数据归属。写接口还要核对重复提交、版本递增和审计记录。
 
 ### 3.3 数据库变更
 
@@ -97,7 +99,11 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-默认测试目标包括：
+默认构建包含以下 13 个测试目标。
+
+- `network_test` 覆盖网络编解码和远程代理；
+- `presentation_contracts_test` 覆盖本地和远程服务装配；
+- `connection_settings_test` 覆盖单机数据库配置持久化；
 
 - `application_contracts_test`：`OperationResult`、`ErrorCode`、`PageRequest/PageResult` 基础契约；
 - `application_quality_test`：授权矩阵、错误传播、完整分页、借阅范围、首页/通知读模型；
@@ -109,6 +115,8 @@ ctest --test-dir build --output-on-failure
 - `page_widgets_test`：首页角色显示、读者管理页面、人员管理页面刷新与权限显示。
 
 页面测试使用 `QT_QPA_PLATFORM=offscreen`，不依赖真实显示器。MySQL 集成测试默认关闭；需要时按 [database.md](./database.md) 启用并报告实际结果，不能把“跳过”写成“通过”。
+
+网络联调使用独立的 `python tests/network/integration.py build/network`，最后一个参数替换为实际构建目录。脚本启动临时 MySQL 和服务进程，验证并发借阅、权限拒绝、令牌失效等路径。依赖与命令见[网络版指南](./network.md#6-从源码构建和测试)。
 
 ### 5.2 测试编写约定
 
@@ -143,6 +151,7 @@ ctest --test-dir build --output-on-failure
 一个任务只有同时满足以下条件才可标记完成：
 
 - [ ] 业务规则在应用服务或领域层，页面只编排/渲染交互；
+- [ ] 网络改动已核对客户端与服务端契约、权限、错误码和联调结果；
 - [ ] 写操作传入 `Session` 并在入口授权，错误码语义明确；
 - [ ] 读操作返回 `QueryResult`，分页/全量加载策略明确且不吞错误；
 - [ ] 接口、仓储、依赖注入和 `CMakeLists.txt` 同步更新；
@@ -156,6 +165,7 @@ ctest --test-dir build --output-on-failure
 |---|---|
 | [README.md](../README.md) | 项目定位、快速开始、文档索引和能力概览 |
 | [architecture.md](./architecture.md) | 架构图、分层规则、依赖方向、关键机制、架构边界 |
+| [network.md](./network.md) | 网络版启动、Qt Creator 联调、接口和集成测试 |
 | [database.md](./database.md) | 首次运行连接配置与持久化、初始化、表职责、迁移、事务、同步和数据库验证 |
 | [modules.md](./modules.md) | 各业务域页面/服务/仓储/规则/测试清单 |
 | [collaboration.md](./collaboration.md) | 责任域、接口变更、Git 流程、评审、交接和完成定义 |

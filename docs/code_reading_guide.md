@@ -1,153 +1,35 @@
 # 源码阅读与架构速览
 
-本文面向第一次打开本仓库的读者，回答五个问题：
-
-1. 仓库里每个目录、文件是干什么的；
-2. 模块之间真实的依赖关系；
-3. 核心类之间的继承、组合和调用关系；
-4. 程序从 `main()` 到登录页、再到主界面的完整启动流程；
-5. 按什么顺序读源码最省力。
-
-> 内容以 `main` 分支源码为准（编写时为提交 `679b3a0`）。更细的设计论证、数据库细节和模块规则见
-> [architecture.md](./architecture.md)、[database.md](./database.md)、[modules.md](./modules.md)。
+第一次打开仓库时，先选一条运行路径，再从具体操作追到数据库。部署见[网络版指南](./network.md)，详细分层见[架构说明](./architecture.md)。
 
 ## 0. 先记住三句话
 
-- **依赖方向**：`presentation → application → domain`；`infrastructure` 实现 `application` 定义的端口；只有 `src/main.cpp` 同时接触基础设施和表现层。
-- **结果类型**：写操作返回 `OperationResult`，读操作返回 `QueryResult<T>`；写操作必须把 `Session` 作为显式操作者传入。
-- **职责边界**：页面不写 SQL、不写业务规则；应用服务不 `new` 具体仓储，全部通过构造函数注入。
+1. 单机入口是 `src/main.cpp`，网络客户端和服务端分别从 `src/network/client_main.cpp`、`src/server/main.cpp` 启动。
+2. 界面通过 `ServiceRegistry` 调用服务。单机版注入实际服务，网络版注入远程代理，服务端根据令牌还原操作者。
+3. 应用服务执行规则，通过仓储接口操作数据。测试可用 `InMemoryStore` 替换 MySQL 实现。
 
----
-
-## 1. 完整目录结构说明
+## 1. 目录结构说明
 
 ### 1.1 目录树
 
 ```text
-Books Management System/
-├── .gitignore
+BooksManagementSystem/
 ├── CMakeLists.txt
-├── README.md
-├── docs/
-│   ├── architecture.md
-│   ├── code_reading_guide.md      # 本文
-│   ├── collaboration.md
-│   ├── database.md
-│   ├── modules.md
-│   └── project_presentation.md
-├── scripts/
-│   └── run_library.ps1
-├── sql/
-│   └── library_mvp.sql
+├── docs/                      文档和架构图
+├── scripts/                   单机启动与网络版打包
+├── sql/                       初始化脚本
 ├── src/
-│   ├── main.cpp
-│   ├── common/
-│   │   ├── ApplicationContext.h
-│   │   ├── DataRevisions.h
-│   │   ├── ErrorCode.h
-│   │   ├── OperationResult.h
-│   │   ├── Pagination.h
-│   │   ├── QueryResult.h
-│   │   └── Session.h
-│   ├── domain/
-│   │   ├── AccountSecurity.cpp
-│   │   ├── AccountSecurity.h
-│   │   ├── Book.h
-│   │   ├── Loan.h
-│   │   └── User.h
-│   ├── application/
-│   │   ├── ApplicationServices.h
-│   │   ├── AuditApplicationService.cpp / .h
-│   │   ├── AuthApplicationService.cpp / .h
-│   │   ├── Authorization.h
-│   │   ├── BookApplicationService.cpp / .h
-│   │   ├── DashboardApplicationService.cpp / .h
-│   │   ├── LoanApplicationService.cpp / .h
-│   │   ├── NoticeApplicationService.cpp / .h
-│   │   ├── NotificationApplicationService.cpp / .h
-│   │   ├── SettingsApplicationService.cpp / .h
-│   │   ├── StatisticsApplicationService.cpp / .h
-│   │   ├── UserApplicationService.cpp / .h
-│   │   ├── contracts/
-│   │   │   ├── PresentationContracts.h
-│   │   │   ├── PresentationTypes.h
-│   │   │   └── ServiceContracts.h
-│   │   ├── dto/
-│   │   │   ├── AuditRecord.h
-│   │   │   ├── DashboardSnapshot.h
-│   │   │   ├── NoticeRecord.h
-│   │   │   ├── NotificationSnapshot.h
-│   │   │   ├── Statistics.h
-│   │   │   └── SystemInformation.h
-│   │   └── ports/
-│   │       └── Repositories.h
-│   ├── infrastructure/
-│   │   ├── ApplicationServices.cpp / .h
-│   │   ├── mysql/
-│   │   │   ├── DatabaseRevisionWatcher.cpp / .h
-│   │   │   ├── DatabaseTransaction.h
-│   │   │   ├── DataRevisionReader.h
-│   │   │   ├── DataRevisions.cpp / .h
-│   │   │   ├── MigrationManager.cpp / .h
-│   │   │   └── MySqlConnection.cpp / .h
-│   │   ├── remote/
-│   │   │   └── RemoteServiceRegistry.cpp / .h
-│   │   └── repositories/
-│   │       ├── MySqlAuthenticationRepository.cpp / .h
-│   │       ├── MySqlBookRepository.cpp / .h
-│   │       ├── MySqlLoanRepository.cpp / .h
-│   │       ├── MySqlRepositoryBase.cpp / .h
-│   │       ├── MySqlSystemRepository.cpp / .h
-│   │       └── MySqlUserRepository.cpp / .h
-│   └── presentation/
-│       ├── mainwindow/
-│       │   ├── mainwindow.cpp / .h
-│       │   ├── mainwindow_auth.cpp
-│       │   ├── mainwindow_books.cpp
-│       │   ├── mainwindow_circulation.cpp
-│       │   └── mainwindow.ui
-│       ├── pages/
-│       │   ├── auditpage.cpp / .h
-│       │   ├── bookdetailpage.cpp / .h
-│       │   ├── bookpage.cpp / .h
-│       │   ├── bookspage.cpp / .h
-│       │   ├── borrowpage.cpp / .h
-│       │   ├── dashboardpage.cpp / .h
-│       │   ├── kindpage.cpp / .h
-│       │   ├── loginpage.cpp / .h
-│       │   ├── noticespage.cpp / .h
-│       │   ├── readermanagementpage.cpp / .h
-│       │   ├── settingspage.cpp / .h
-│       │   ├── statisticspage.cpp / .h
-│       │   └── workermanagementpage.cpp / .h
-│       ├── style/
-│       │   └── presentationstyle.h
-│       └── widgets/
-│           └── mainwindow_ui.h
-└── tests/
-    ├── application_contracts_test.cpp
-    ├── application/
-    │   ├── application_quality_test.cpp
-    │   └── authapplicationservice_test.cpp
-    ├── database/
-    │   └── mysql_connection_test.cpp
-    ├── pages/
-    │   └── page_widgets_test.cpp
-    ├── support/
-    │   └── inmemorystore.h
-    ├── team1_books/
-    │   ├── book_pages_test.cpp
-    │   └── book_service_test.cpp
-    ├── team2_circulation/
-    │   ├── borrow_page_test.cpp
-    │   └── borrow_service_test.cpp
-    ├── team3_users/
-    │   └── user_service_test.cpp
-    └── team4_statistics/
-        └── statistics_test.cpp
+│   ├── main.cpp               单机与兼容入口
+│   ├── network/               客户端入口、启动与 JSON 编解码
+│   ├── server/                服务端入口与 API
+│   ├── presentation/          mainwindow、pages、dialogs、style、widgets
+│   ├── application/           应用服务、contracts、dto、ports
+│   ├── domain/                业务模型与密码策略
+│   ├── common/                会话、版本与结果类型
+│   └── infrastructure/        装配、config、mysql、repositories、remote
+├── tests/                     服务、页面、配置和网络测试
+└── third_party/httplib/       服务端 HTTP 库
 ```
-
-> 说明：`*.cpp / *.h` 表示一对同名实现与声明文件；目录树中路径均相对于仓库根目录。
 
 ### 1.2 根目录、构建与运维文件
 
@@ -156,6 +38,7 @@ Books Management System/
 | `.gitignore` | 忽略 `build*/`、`*.exe`、Qt/IDE 生成文件等 |
 | `CMakeLists.txt` | 定义领域、应用、数据库、网络与 UI 库，生成 `BooksManagementSystem`、`LibraryClient`、`LibraryServer` 及 13 个默认测试目标 |
 | `README.md` | 项目简介、快速开始、架构概览、文档索引 |
+| `scripts/package_network.ps1` | 分别打包服务端与客户端，部署见 [network.md](./network.md) |
 | `scripts/run_library.ps1` | 定位并启动 `build` 下的 `Books Management System.exe`，不再需要环境变量 |
 | `sql/library_mvp.sql` | 建库建表（16 张表）并写入演示公告；表清单见 [database.md](./database.md) |
 | `docs/architecture.md` | 架构主文档：总体架构、构建依赖、分层职责、授权/查询/事务/同步机制、架构边界 |
@@ -173,7 +56,7 @@ Books Management System/
 | `OperationResult.h` | 写操作结果 `{ok, message, code}`，提供 `success()` / `failure()` 工厂方法 |
 | `Pagination.h` | `PageRequest`（页码、页大小，默认 20、最大 100）与 `PageResult<T>` |
 | `QueryResult.h` | 读操作结果模板：`ok`、`code`、`message`、`items`、`totalItems`、`request`，以及 `loadAllPages()` |
-| `Session.h` | 登录会话：`authenticated`、`userId`、`username`、`displayName`、`ClientType`、`WorkerRole` |
+| `Session.h` | 登录会话：`authenticated`、`userId`、`username`、`displayName`、`ClientType`、`WorkerRole`、`isSuperAdmin` |
 | `ApplicationContext.h` | 在主窗口中保存当前 `Session`，提供 `setSession()` / `logout()` / `switchClient()` |
 | `DataRevisions.h` | 四个数据域的版本号：`core`、`settings`、`notices`、`audit`，用于多客户端同步 |
 
@@ -204,7 +87,6 @@ Books Management System/
 | `ApplicationServices.h` | `ServiceRegistry`：把 10 个 `I*Facade` 服务契约以引用形式暴露给表现层，本地/远程装配可互换 |
 | `contracts/PresentationContracts.h` | 表现层服务门面：`IAuthFacade`、`IBookFacade`、`ILoanFacade`、`IUserFacade`、`IStatisticsFacade`、`ISettingsFacade`、`INoticeFacade`、`IAuditFacade`、`IDashboardFacade`、`INotificationFacade` |
 | `contracts/PresentationTypes.h` | 契约使用的查询条件与读模型：`BookQuery`、`BorrowQuery`、`LoanView`、`LoanOverview`、`WorkerQuery`、`WorkerSummary`、`StockSummary` 等 |
-| `infrastructure/remote/RemoteServiceRegistry.*` | 网络客户端实现。使用 Qt Network 发送请求并解析 JSON 结果 |
 | `contracts/ServiceContracts.h` | 面向业务域的服务接口：`IBookService`、`IKindService`、`IBorrowService`、`IWorkerService`、`IUserService`、`IInformationService`、`IStatisticsService` |
 | `ports/Repositories.h` | 仓储端口接口（11 个 `I*Repository`）与 `AuthenticationAccount`；是应用层与数据库之间唯一的契约 |
 | `dto/*.h` | 读模型/数据传输对象：`AuditRecord`、`DashboardSnapshot`、`NoticeRecord`、`NotificationSnapshot`、`Statistics`、`SystemInformation` |
@@ -213,9 +95,10 @@ Books Management System/
 
 | 文件 | 用途 |
 |---|---|
+| `remote/RemoteServiceRegistry.*` | 远程代理，使用 Qt Network 发送请求并解析 JSON 结果 |
 | `ApplicationServices.*` | **组合根**：持有连接、10 个仓储和 10 个应用服务；`initialize()` 负责连库、迁移、重载设置，`registry()` 返回服务引用集合 |
 | `config/ConnectionSettings.*` | 首次运行向导保存的连接参数持久化（QSettings INI + Windows DPAPI 加密密码） |
-| `mysql/MySqlConnection.*` | 优先按已保存配置建立 `QMYSQL` 连接（默认库 `library_mvp`），无配置时兼容回退 `LIBRARY_DB_*` 环境变量 |
+| `mysql/MySqlConnection.*` | 服务端只读环境变量。单机版优先按已保存配置建立 `QMYSQL` 连接（默认库 `library_mvp`），无配置时兼容回退 `LIBRARY_DB_*` 环境变量 |
 | `mysql/MigrationManager.*` | 启动时幂等建表、补缺失字段/外键、初始化 `data_revisions`，兼容旧库 |
 | `mysql/DataRevisions.*`、`DataRevisionReader.h` | 读取 `data_revisions` 表得到 `DataRevisions` |
 | `mysql/DatabaseRevisionWatcher.*` | 独立线程中的 `QObject`：每 2000ms 轮询版本号，发出 `revisionsChanged` / `errorOccurred` / `recovered` |
@@ -241,11 +124,11 @@ Books Management System/
 | `pages/dashboardpage.*` | 首页：渲染 `DashboardSnapshot`（指标、分类、推荐），用信号请求跳转 |
 | `pages/bookspage.*` | 图书目录（读者浏览）：按分类、关键字、可借筛选，发出 `bookSelected` |
 | `pages/bookdetailpage.*` | 图书详情：显示元数据、简介、可借状态，发出借阅/预约/返回/相关图书请求 |
-| `pages/bookpage.*` | 图书管理（馆员/管理员）：查询、筛选、新增、编辑、下架/恢复、删除、右侧详情 |
+| `pages/bookpage.*` | 图书管理（仅馆员）：查询、筛选、新增、编辑、下架/恢复、删除、右侧详情 |
 | `pages/kindpage.*` | 分类管理：新增、编辑、停用/启用、删除，显示各分类图书数 |
 | `pages/borrowpage.*` | 借阅页：读者侧为“我的图书馆”，馆员侧为“借阅管理”；借还续借预约、查询筛选、概览、历史 |
 | `pages/readermanagementpage.*` | 读者账号管理：搜索、新增、编辑、启停、黑名单、修改密码 |
-| `pages/workermanagementpage.*` | 馆员账号管理：搜索、新增、编辑、启停、改密、角色设置 |
+| `pages/workermanagementpage.*` | 人员管理（管理员使用）：搜索、新增、编辑、启停、改密、角色设置 |
 | `pages/statisticspage.*` | 统计看板：指标卡、趋势图、Top 榜 |
 | `pages/settingspage.*` | 系统设置：馆名、开关馆时间、借期、续借次数、逾期罚金 |
 | `pages/noticespage.*` | 公告管理：新增、编辑、删除、发布/下架 |
@@ -257,6 +140,10 @@ Books Management System/
 
 | 文件 | 用途 |
 |---|---|
+| `network/network_test.cpp` | 网络编解码、远程代理和客户端联调 |
+| `network/integration.py` | 启动临时 MySQL、服务端和客户端，验证跨进程行为 |
+| `application/presentation_contracts_test.cpp` | 服务接口与两种装配方式 |
+| `database/connection_settings_test.cpp` | 单机数据库配置持久化 |
 | `support/inmemorystore.h` | 测试用内存仓储 `InMemoryStore`，同时实现全部仓储端口，供各服务测试直接使用 |
 | `application_contracts_test.cpp` | 公共契约测试：分页边界、偏移计算等 |
 | `application/authapplicationservice_test.cpp` | 认证与权限测试：登录失败、权限矩阵、会话 |
@@ -274,501 +161,78 @@ Books Management System/
 
 | 层 | 目录 | 职责 | 允许依赖 | 禁止 |
 |---|---|---|---|---|
-| 表现层 | `src/presentation/` | 渲染、输入校验（格式）、收集用户意图、显示结果 | `application`、`common`、`domain` 值类型 | 包含 `infrastructure/`、`<QSql*>`、SQL |
+| 业务页面 | `src/presentation/pages/` | 渲染、输入校验（格式）、收集用户意图、显示结果 | `application`、`common`、`domain` 值类型 | 包含 `infrastructure/`、`<QSql*>`、SQL |
 | 应用层 | `src/application/` | 用例编排、业务规则、授权、读模型、调用端口 | `domain`、`common`、自身 `ports/contracts/dto` | 依赖 `infrastructure`、具体仓储类 |
 | 领域层 | `src/domain/` | 领域数据结构与安全算法 | Qt Core 值类型 | 业务编排 |
 | 基础设施层 | `src/infrastructure/` | 连接、迁移、事务、仓储实现、依赖装配 | `application` 端口/DTO、`domain`、`common` | 操作 Qt 页面 |
 | 公共层 | `src/common/` | 结果、分页、会话、错误码、版本 DTO | `domain/User.h`（角色枚举） | 业务规则 |
-| 入口 | `src/main.cpp` | 装配、启动同步线程、创建主窗口 | 基础设施 + 表现层 | 业务规则 |
+| 网络入口 | `src/network/`、`src/server/` | 客户端启动、传输、服务端鉴权与路由 | 客户端使用远程代理，服务端装配本地服务 | 在客户端保管数据库凭据 |
 
----
+### 1.10 网络版入口
+
+| 文件 | 建议设断点的位置 |
+|---|---|
+| [client_main.cpp](../src/network/client_main.cpp)、[ClientStartup.cpp](../src/network/ClientStartup.cpp) | `runRemoteClient()` 选择服务地址、构造代理、启动轮询 |
+| [RemoteServiceRegistry.cpp](../src/infrastructure/remote/RemoteServiceRegistry.cpp)、[Json.cpp](../src/network/Json.cpp) | 登录、目录和封面异步请求，其他服务接口的请求与结果转换 |
+| [server/main.cpp](../src/server/main.cpp) | 初始化数据库、设置 HTTP 工作线程、绑定地址和端口 |
+| [Api.cpp](../src/server/Api.cpp) | 分发请求、恢复会话、校验权限、调用服务与记录审计 |
 
 ## 2. 真实架构图
 
 ### 2.1 运行时模块依赖
 
-```mermaid
-flowchart TB
-    Main["src/main.cpp"]
-
-    subgraph PRES["presentation（Qt 表现层）"]
-        MW["MainWindow<br/>导航 / 页面编排 / 事件转发"]
-        Pages["Pages ×13<br/>登录、首页、图书、借阅、用户、统计、设置、公告、日志"]
-    end
-
-    subgraph APP["application（应用层）"]
-        Registry["ServiceRegistry<br/>ApplicationServices.h"]
-        Services["10 个 *ApplicationService"]
-        Authz["IAuthorizationService<br/>Authorization.h"]
-        Contracts["contracts + dto"]
-        Ports["ports/Repositories.h<br/>11 个仓储端口"]
-    end
-
-    subgraph DOM["domain（领域层）"]
-        Models["Book / Kind / Loan / Reservation<br/>Reader / Worker / WorkerRole"]
-        Sec["AccountSecurity"]
-    end
-
-    subgraph COM["common（公共层）"]
-        Types["Session / OperationResult / QueryResult<br/>ErrorCode / Pagination / DataRevisions / ApplicationContext"]
-    end
-
-    subgraph INF["infrastructure（基础设施层）"]
-        Root["ApplicationServices（组合根）"]
-        Repos["MySql*Repository ×10"]
-        Infra["MySqlConnection / MigrationManager / DatabaseTransaction<br/>DataRevisions / DatabaseRevisionWatcher"]
-    end
-
-    DB[("MySQL<br/>library_mvp")]
-
-    Main -->|"new + initialize()"| Root
-    Main -->|"注入 ServiceRegistry + 启动结果"| MW
-    Main -->|"启动 / 停止同步线程"| Infra
-    Infra -.->|"revisionsChanged / errorOccurred / recovered 信号"| MW
-    Root -->|"创建并持有"| Repos
-    Root -->|"创建并持有"| Services
-    Repos -.->|"实现端口"| Ports
-    Repos --> Infra
-    Infra --> DB
-    MW --> Pages
-    MW --> Services
-    Pages -->|"调用 + Session"| Services
-    Registry -.->|"暴露服务引用"| Services
-    Services --> Authz
-    Services --> Contracts
-    Services --> Ports
-    Services --> Models
-    Services --> Types
-    Authz --> Types
-    Models --> Types
-    Infra --> Types
-```
-
-**图中的关键事实**
-
-- 表现层**不包含** `infrastructure/` 头文件，它通过 `ServiceRegistry` 拿到 `I*Facade` 服务契约的引用；
-- 应用服务只认识 `ports/Repositories.h` 里的接口，不知道 `MySql*Repository` 的存在；
-- 仓储实现由基础设施层创建，再经构造函数注入应用服务；`ApplicationServices` 是唯一的装配点；
-- 同步线程只向 `MainWindow` 发信号，由主窗口决定刷新哪些页面（`syncRemoteChanges`）。
+![网络与单机入口、应用服务、领域模型、仓储和 MySQL 的纵向分层](./architecture.png)
 
 ### 2.2 构建目标依赖（CMake）
 
-```mermaid
-flowchart LR
-    D["library_domain<br/>domain/AccountSecurity.cpp"]
-    A["library_application<br/>application/*.cpp"]
-    I["library_infrastructure<br/>infrastructure/**"]
-    C["library_core（INTERFACE）<br/>聚合链接依赖"]
-    APP["BooksManagementSystem<br/>main.cpp + presentation/**"]
-    T["13 个测试目标<br/>tests/**"]
-
-    APP -->|"链接"| C
-    T -->|"链接"| C
-    C -->|"聚合"| I
-    C -->|"聚合"| A
-    C -->|"聚合"| D
-    I -->|"依赖应用端口"| A
-    A -->|"依赖领域"| D
-```
-
-> 箭头表示“依赖方向”。`library_core` 只是 `INTERFACE` 目标，不产生独立库；`library_application` 不链接 `library_infrastructure`，这条构建依赖保证了分层不会被反转。
-
-| CMake 目标 | 源文件 | 说明 |
-|---|---|---|
-| `library_domain` | `src/domain/AccountSecurity.cpp` | 领域/安全实现 |
-| `library_application` | `src/application/*.cpp` | 纯应用逻辑，可用内存仓储独立测试 |
-| `library_infrastructure` | `src/infrastructure/**` | MySQL、仓储、组合根、版本监视器 |
-| `library_core` | 无（`INTERFACE`） | 供可执行程序和测试链接的聚合入口 |
-| `BooksManagementSystem` | `src/main.cpp` + `src/presentation/**` | 桌面应用 |
-| 测试目标 | `tests/**` | 默认 13 个；MySQL 集成测试按选项追加 |
+[构建依赖图与库清单](./architecture.md#31-构建依赖图) 解释了为什么 `LibraryClient` 可以只部署 Qt 客户端运行库。排查依赖时，从目标的 `target_link_libraries` 开始逐层查找。
 
 ### 2.3 一次写操作的调用链
 
-```mermaid
-sequenceDiagram
-    participant U as 用户
-    participant P as Page
-    participant S as ApplicationService
-    participant A as IAuthorizationService
-    participant R as Repository 端口
-    participant M as MySql*Repository
-    participant DB as MySQL
-
-    U->>P: 点击按钮
-    P->>S: 写方法(session, 参数)
-    S->>A: canManageXxx(session)
-    A-->>S: bool
-    alt 未登录或无权限
-        S-->>P: OperationResult(ok=false, Unauthenticated/Forbidden)
-    else 有权限
-        S->>R: 校验所需的读取（findById、bookCount 等）
-        R->>M: 调用实现
-        M->>DB: SELECT
-        DB-->>M: 行数据
-        M-->>S: OperationResult
-        S->>R: save / borrow / returnBook / ...
-        R->>M: 调用实现
-        M->>DB: 事务内写入 + data_revisions 递增
-        DB-->>M: 成功
-        M-->>S: OperationResult
-        S-->>P: OperationResult(ok=true, message)
-    end
-    P-->>U: 刷新页面 / 状态栏提示
-```
-
----
+在 `BorrowPage` 找到 `borrowBook`，用下面的类图判断实际调用了哪个实现，再对照[借阅时序](./architecture.md#45-借阅与预约的分层调用)检查事务和错误返回。
 
 ## 3. 核心类关系图
 
-### 3.1 服务与接口（application + contracts + ports）
+### 3.1 同一借阅接口的两种实现
 
 ```mermaid
 classDiagram
-    direction LR
-
-    class IAuthorizationService {
-    <<interface>>
-}
-    class AuthApplicationService {
-        +authenticate()
-        +verifyPassword()
-        +canManageBooks()
-        +canManageReaders()
-        +canManageWorkers()
-        +canViewStatistics()
-        +canActForReader()
-    }
-    IAuthorizationService <|.. AuthApplicationService
-
-    class IBookService {
-    <<interface>>
-}
-    class IKindService {
-    <<interface>>
-}
-    class IBorrowService {
-    <<interface>>
-}
-    class IUserService {
-    <<interface>>
-}
-    class IWorkerService {
-    <<interface>>
-}
-    class IStatisticsService {
-    <<interface>>
-}
-    class IInformationService {
-    <<interface>>
-}
-
-    class BookApplicationService {
-        +searchBooks()
-        +searchAllBooks()
-        +addBook()
-        +updateBook()
-        +archiveBook()
-        +restoreBook()
-        +removeBook()
-        +queryKinds()
-        +saveKind()
-        +disableKind()
-    }
-    class LoanApplicationService {
+    class ILoanFacade {
+        <<interface>>
         +borrowBook()
         +returnBook()
         +renewBook()
-        +reserveBook()
-        +cancelReservation()
-        +searchLoans()
-        +overview()
     }
-    class UserApplicationService {
-        +allReaders()
-        +createReader()
-        +saveReader()
-        +createWorker()
-        +saveWorker()
-        +changeWorkerPassword()
-    }
-    class StatisticsApplicationService {
-        +summary()
-        +dailyBorrows()
-        +topBooks()
-        +topCategories()
-    }
-    class SettingsApplicationService {
-        +reload()
-        +information()
-        +updateInformation()
-    }
-    class NoticeApplicationService {
-        +all()
-        +add()
-        +update()
-        +remove()
-        +setPublished()
-    }
-    class AuditApplicationService {
-        +record()
-        +entries()
-        +clear()
-    }
-    class DashboardApplicationService {
-        +load()
-    }
-    class NotificationApplicationService {
-        +load()
-    }
-
-    IBookService <|.. BookApplicationService
-    IKindService <|.. BookApplicationService
-    IBorrowService <|.. LoanApplicationService
-    IUserService <|.. UserApplicationService
-    IWorkerService <|.. UserApplicationService
-    IStatisticsService <|.. StatisticsApplicationService
-    IInformationService <|.. SettingsApplicationService
-
-    class IBookRepository {
-    <<interface>>
-}
-    class IKindRepository {
-    <<interface>>
-}
-    class ILoanRepository {
-    <<interface>>
-}
-    class IReservationRepository {
-    <<interface>>
-}
-    class IReaderRepository {
-    <<interface>>
-}
-    class IUserRepository {
-    <<interface>>
-}
-    class IAuthenticationRepository {
-    <<interface>>
-}
-    class ISettingsRepository {
-    <<interface>>
-}
-    class INoticeRepository {
-    <<interface>>
-}
-    class IAuditRepository {
-    <<interface>>
-}
-    class IStatisticsRepository {
-    <<interface>>
-}
-
-    AuthApplicationService --> IAuthenticationRepository
-    BookApplicationService --> IBookRepository
-    BookApplicationService --> IKindRepository
-    BookApplicationService --> IAuthorizationService
-    LoanApplicationService --> ILoanRepository
-    LoanApplicationService --> IReservationRepository
-    LoanApplicationService --> IBookRepository
-    LoanApplicationService --> IReaderRepository
-    LoanApplicationService --> IInformationService
-    LoanApplicationService --> IAuthorizationService
-    UserApplicationService --> IReaderRepository
-    UserApplicationService --> IUserRepository
-    UserApplicationService --> IAuthorizationService
-    StatisticsApplicationService --> IStatisticsRepository
-    StatisticsApplicationService --> IAuthorizationService
-    SettingsApplicationService --> ISettingsRepository
-    SettingsApplicationService --> IAuthorizationService
-    NoticeApplicationService --> INoticeRepository
-    NoticeApplicationService --> IAuthorizationService
-    AuditApplicationService --> IAuditRepository
-    AuditApplicationService --> IAuthorizationService
-    DashboardApplicationService --> IStatisticsRepository
-    NotificationApplicationService --> ILoanRepository
-    NotificationApplicationService --> INoticeRepository
-    NotificationApplicationService --> IBookRepository
+    BorrowPage --> ILoanFacade : 调用
+    ILoanFacade <|.. LoanApplicationService : 本地
+    ILoanFacade <|.. RemoteServiceRegistry : 远程
 ```
 
-> 读图要点：
-> - `I*Service` 是业务域接口（`contracts/ServiceContracts.h`），`I*Facade` 是表现层服务门面（`contracts/PresentationContracts.h`），`I*Repository` 是仓储端口（`ports/Repositories.h`）；
-> - `AuthApplicationService` 既是认证服务，也是其他服务依赖的权限策略（`IAuthorizationService`）；
-> - `LoanApplicationService` 通过 `IInformationService` 读取借期/续借/罚金规则，实现类是 `SettingsApplicationService`（组合根里以 `&settingsService` 注入）；
-> - `DashboardApplicationService`、`NotificationApplicationService`、`NoticeApplicationService`、`AuditApplicationService` 没有对应的 `I*Service` 业务接口，表现层直接使用具体类型。
+`RemoteServiceRegistry` 将借阅请求发往 `POST /api/v1/loans/borrow`。服务端完成身份检查后，调用自己的 `LoanApplicationService`。单机版在当前进程直接调用该服务。
 
-### 3.2 基础设施：端口实现与组合根
+### 3.2 仓储接口与实现
 
 ```mermaid
 classDiagram
-    direction LR
-
-    class ApplicationServices {
-        +initialize()
-        +registry()
-    }
-    class MySqlConnection
-    class MySqlRepositoryBase
-    class MySqlBookRepository
-    class MySqlKindRepository
-    class MySqlLoanRepository
-    class MySqlReservationRepository
-    class MySqlUserRepository
-    class MySqlAuthenticationRepository
-    class MySqlSettingsRepository
-    class MySqlNoticeRepository
-    class MySqlAuditRepository
-    class MySqlStatisticsRepository
-    class DatabaseRevisionWatcher
-
-    class IBookRepository {
-    <<interface>>
-}
-    class IKindRepository {
-    <<interface>>
-}
-    class ILoanRepository {
-    <<interface>>
-}
-    class IReservationRepository {
-    <<interface>>
-}
-    class IReaderRepository {
-    <<interface>>
-}
-    class IUserRepository {
-    <<interface>>
-}
-    class IAuthenticationRepository {
-    <<interface>>
-}
-    class ISettingsRepository {
-    <<interface>>
-}
-    class INoticeRepository {
-    <<interface>>
-}
-    class IAuditRepository {
-    <<interface>>
-}
-    class IStatisticsRepository {
-    <<interface>>
-}
-
-    IBookRepository <|.. MySqlBookRepository
-    IKindRepository <|.. MySqlKindRepository
+    LoanApplicationService --> ILoanRepository : 借还
+    LoanApplicationService --> IReservationRepository : 预约
     ILoanRepository <|.. MySqlLoanRepository
     IReservationRepository <|.. MySqlReservationRepository
-    IReaderRepository <|.. MySqlUserRepository
-    IUserRepository <|.. MySqlUserRepository
-    IAuthenticationRepository <|.. MySqlAuthenticationRepository
-    ISettingsRepository <|.. MySqlSettingsRepository
-    INoticeRepository <|.. MySqlNoticeRepository
-    IAuditRepository <|.. MySqlAuditRepository
-    IStatisticsRepository <|.. MySqlStatisticsRepository
-
-    MySqlRepositoryBase <|-- MySqlBookRepository
-    MySqlRepositoryBase <|-- MySqlKindRepository
-    MySqlRepositoryBase <|-- MySqlLoanRepository
-    MySqlRepositoryBase <|-- MySqlReservationRepository
-    MySqlRepositoryBase <|-- MySqlUserRepository
-    MySqlRepositoryBase <|-- MySqlSettingsRepository
-    MySqlRepositoryBase <|-- MySqlNoticeRepository
-    MySqlRepositoryBase <|-- MySqlAuditRepository
-    MySqlRepositoryBase <|-- MySqlStatisticsRepository
-
-    MySqlRepositoryBase --> MySqlConnection
-    MySqlAuthenticationRepository --> MySqlConnection
-    ApplicationServices *-- MySqlConnection : 拥有
-    ApplicationServices *-- MySqlBookRepository : 拥有（共 10 个仓储）
-    ApplicationServices --> MySqlAuthenticationRepository : 拥有
-    DatabaseRevisionWatcher --> MySqlConnection : 独立连接
 ```
 
-> 说明：
-> - `MySqlRepositoryBase` 是被 `protected` 继承的公共基类，提供事务锁版本、递增版本、错误处理等能力；
-> - `MySqlBookRepository.h` 同时声明 `MySqlBookRepository` 与 `MySqlKindRepository`，`MySqlLoanRepository.h` 同时声明两个借阅仓储，`MySqlSystemRepository.h` 同时声明四个系统仓储；
-> - `MySqlAuthenticationRepository` 不继承基类，直接持有 `MySqlConnection&`，自己完成登录事务；
-> - `ApplicationServices` 一共拥有 1 个连接、10 个仓储和 10 个应用服务（图中只画了代表，避免线条过多）。
+`Infrastructure::ApplicationServices` 持有连接、仓储和服务，通过构造函数注入依赖。两个仓储的实现都在 [MySqlLoanRepository.cpp](../src/infrastructure/repositories/MySqlLoanRepository.cpp)。
 
-### 3.3 表现层：MainWindow、页面与服务
+### 3.3 主窗口如何取得服务
 
 ```mermaid
 classDiagram
-    direction LR
-
-    class MainWindow {
-        +login()
-        +logout()
-        +refreshBooks()
-        +refreshLoans()
-        +syncRemoteChanges()
-    }
-    class ServiceRegistry
-    class LoginPage
-    class DashboardPage
-    class BooksPage
-    class BookDetailPage
-    class BookPage
-    class KindPage
-    class BorrowPage
-    class ReaderManagementPage
-    class WorkerManagementPage
-    class StatisticsPage
-    class SettingsPage
-    class NoticesPage
-    class AuditPage
-
-    class AuthApplicationService
-    class BookApplicationService
-    class LoanApplicationService
-    class UserApplicationService
-    class StatisticsApplicationService
-    class SettingsApplicationService
-    class NoticeApplicationService
-    class AuditApplicationService
-    class DashboardApplicationService
-    class NotificationApplicationService
-
-    MainWindow *-- ServiceRegistry : 保存引用集合
-    MainWindow o-- LoginPage
-    MainWindow o-- DashboardPage
-    MainWindow o-- BooksPage
-    MainWindow o-- BookDetailPage
-    MainWindow o-- BookPage
-    MainWindow o-- KindPage
-    MainWindow o-- BorrowPage
-    MainWindow o-- ReaderManagementPage
-    MainWindow o-- WorkerManagementPage
-    MainWindow o-- StatisticsPage
-    MainWindow o-- SettingsPage
-    MainWindow o-- NoticesPage
-    MainWindow o-- AuditPage
-
-    MainWindow --> AuthApplicationService : 登录与权限
-    MainWindow --> BookApplicationService : 刷新目录
-    MainWindow --> LoanApplicationService : 首页借阅规则
-    MainWindow --> UserApplicationService : 启动检查账号
-    MainWindow --> StatisticsApplicationService : 统计页
-    MainWindow --> SettingsApplicationService : 借期与设置
-    MainWindow --> NoticeApplicationService : 公告页
-    MainWindow --> AuditApplicationService : audit()
-    MainWindow --> DashboardApplicationService : 首页快照
-    MainWindow --> NotificationApplicationService : 通知
-
-    BookPage --> BookApplicationService
-    KindPage --> BookApplicationService
-    BorrowPage --> LoanApplicationService
-    ReaderManagementPage --> UserApplicationService
-    WorkerManagementPage --> UserApplicationService
-    StatisticsPage --> StatisticsApplicationService
-    SettingsPage --> SettingsApplicationService
-    NoticesPage --> NoticeApplicationService
-    AuditPage --> AuditApplicationService
+    MainWindow *-- ServiceRegistry
+    ServiceRegistry --> ILoanFacade : 借阅接口
+    ServiceRegistry --> IRemoteSession : 可选
+    MainWindow --> BorrowPage : 创建并传入接口
 ```
 
-> 三张不直接调用应用服务的页面：`DashboardPage` 由主窗口传入 `DashboardSnapshot`、`BooksPage` 与 `BookDetailPage` 由主窗口传入书目列表；
-> 它们通过 Qt 信号（`bookSelected`、`borrowRequested`、`catalogRequested` 等）把用户意图交回 `MainWindow`，由主窗口调用服务或切换页面。
-> `LoginPage` 同样只发出 `loginRequested` 信号，认证由 `MainWindow::login()` 调用 `AuthApplicationService` 完成。
+图中只展开十个服务接口中的借阅接口。`IRemoteSession` 为网络模式额外提供异步登录、目录和封面请求，以及注销、本人改密等操作。
 
 ### 3.4 关系清单
 
@@ -780,112 +244,65 @@ classDiagram
 | 服务实现接口 | `AuthApplicationService : IAuthorizationService` | 权限策略与应用服务同源，避免两处规则不一致 |
 | 组合/拥有 | `MainWindow` 拥有 13 个页面与 `ServiceRegistry`；`ApplicationServices` 拥有连接、仓储、服务 | 生命周期由上层控制 |
 | 依赖注入 | 应用服务构造函数接收 `I*Repository&`、`const IAuthorizationService&`、`const IInformationService*` | 组合根 `ApplicationServices` 完成注入 |
-| 调用 | 页面 → 应用服务 → 仓储端口 → 仓储实现 → MySQL | 唯一的数据访问链 |
+| 调用 | 页面 → 应用服务 → 仓储端口 → 仓储实现 → MySQL | 本地典型业务调用链 |
 | 信号/槽 | 页面 → `MainWindow`（`booksChanged`、`loansChanged`、`kindsChanged`、`statusMessage` 等） | 页面不直接刷新别的页面 |
 | 继承 | 仓储类 `protected MySqlRepositoryBase` | 复用事务/版本/错误处理 |
-| 组合根 | `src/main.cpp` | 唯一同时 include 基础设施与表现层的地方 |
+| 组合根 | `src/main.cpp` | 单机装配，网络入口见第 1.10 节 |
 
 ---
 
 ## 4. 程序启动流程图
 
-### 4.1 从 `main()` 到主界面
+### 4.1 从入口到主界面
 
 ```mermaid
-flowchart TD
-    A["main()<br/>src/main.cpp"] --> B["QApplication + 可选 QTranslator"]
-    B --> C["ApplicationServices container<br/>构造函数中注入仓储与服务"]
-    C --> D["container.initialize()"]
-    D --> D1["ConnectionSettings::load()<br/>MySqlConnection::open() 加载 QMYSQL"]
-    D1 --> D2["MigrationManager::migrate()<br/>幂等建表 / 补字段"]
-    D2 --> D3["settingsService.reload()<br/>无记录时允许 NotFound"]
-    D --> E{"启动成功?"}
-    E -- "否" --> F["startup = failure<br/>不启动同步线程"]
-    E -- "是" --> G["readDataRevisions()<br/>读取初始版本号"]
-    G --> H["MainWindow w(registry, startup, revisions, error)"]
-    F --> H
-    H --> H1["loadData()<br/>失败时 dataLoaded=false 并提示"]
-    H1 --> H2["buildLoginPage()<br/>QStackedWidget + LoginPage"]
-    H2 --> I{"startup.ok 且无版本错误?"}
-    I -- "是" --> J["QThread + DatabaseRevisionWatcher<br/>moveToThread，2000ms 轮询，连接信号"]
-    I -- "否" --> K["跳过同步线程"]
-    J --> L["w.show()"]
-    K --> L
-    L --> M["QApplication::exec()<br/>当前显示登录页"]
-    M --> N["用户点击登录 → MainWindow::login()"]
-    N --> O{"认证成功?"}
-    O -- "否" --> P["QMessageBox 提示，停留在登录页"]
-    O -- "是" --> Q["appContext.setSession(session)<br/>audit 记录登录"]
-    Q --> R["buildMainPage()<br/>首次创建全部页面；再次登录只重建首页"]
-    R --> S["按角色显示/隐藏导航项<br/>各页面 setSession / setManagementEnabled"]
-    S --> T["refreshLoans() / refreshNotifications()"]
-    T --> U["pages->setCurrentIndex(1)<br/>显示主界面"]
+flowchart TB
+    Desktop["BooksManagementSystem"] --> Mode{"远程模式？"}
+    Mode -->|否| Local["读取配置并初始化 MySQL"]
+    Local --> Registry["装配本地服务"]
+    Mode -->|是| Remote["选择地址并创建远程代理"]
+    Client["LibraryClient"] --> Remote
+    Remote --> Window["注入注册表并显示登录页"]
+    Registry --> Window
+    Window --> Home["认证成功后按角色加载页面"]
 ```
+
+`LibraryServer` 单独启动。服务端会读取数据库环境变量、执行迁移，然后开始监听。可以先检查 `GET /api/v1/health`，再打开客户端。
 
 ### 4.2 登录时序
 
 ```mermaid
 sequenceDiagram
-    actor U as 用户
-    participant LP as LoginPage
-    participant MW as MainWindow
-    participant Auth as AuthApplicationService
-    participant Repo as MySqlAuthenticationRepository
-    participant DB as MySQL
-    participant Svc as 其他应用服务
-    participant Pages as 业务页面
-
-    U->>LP: 输入用户名/密码并点击“登录”
-    LP-->>MW: loginRequested()
-    MW->>MW: dataLoaded? 否则提示无法登录
-    MW->>Auth: authenticate(username, password, session)
-    Auth->>Repo: findAccount(username)
-    Repo->>DB: 查询 users / users_profile / workers / 角色
-    DB-->>Repo: 账号行（含 salt、hash）
-    Repo-->>Auth: AuthenticationAccount
-    Auth->>Auth: 检查启用/黑名单 + 校验密码哈希
-    Auth->>Repo: recordLogin(...)
-    alt 认证失败
-        Auth-->>MW: OperationResult(ok=false)
-        MW-->>U: QMessageBox 提示
-    else 认证成功
-        Auth-->>MW: OperationResult(ok=true) + Session
-        MW->>MW: appContext.setSession(session) + audit("登录")
-        MW->>MW: buildMainPage()（首次创建全部页面）
-        MW->>Svc: 加载首页、目录、借阅等读数据
-        MW->>Pages: setSession / setManagementEnabled / 导航显隐
-        MW->>MW: refreshLoans() + refreshNotifications()
-        MW->>U: pages->setCurrentIndex(1) 显示主界面
+    participant W as 主窗口
+    participant P as 远程代理
+    participant S as 服务端
+    W->>P: loginAsync
+    P->>S: POST /auth/login
+    S->>S: 验证凭据和账号状态
+    alt 登录成功
+        S-->>P: 令牌与身份
+        P-->>W: 返回会话
+        W->>W: 按角色构建页面
+    else 登录失败
+        S-->>P: 错误响应
+        P-->>W: 显示失败原因
     end
 ```
 
+本地登录在 [mainwindow_auth.cpp](../src/presentation/mainwindow/mainwindow_auth.cpp) 中调用认证接口，进入 `AuthApplicationService::authenticate`，省去 HTTP 和令牌处理。
+
 ### 4.3 关键分支与细节
 
-- **启动失败也要构造主窗口**：`main()` 始终把 `startup` 结果传给 `MainWindow`；连接失败时仍能显示登录页，但 `dataLoaded=false`，点击登录会提示“无法登录：数据库连接或数据加载失败……”，状态栏会显示具体原因。
-- **启动失败的两种情形**：`container.initialize()` 失败（连库/迁移/设置）或 `readDataRevisions()` 失败；此时**不会**启动 `DatabaseRevisionWatcher` 线程。
-- **同步线程**：`main()` 中 `watcher->moveToThread(&syncThread)`，启动后每 2 秒读取 `data_revisions`；`revisionsChanged` 连到 `MainWindow::syncRemoteChanges`，由它比较四个版本号并刷新受影响页面。窗口销毁前 `syncThread.quit()` / `wait()`。
-- **重复登录**：`buildMainPage()` 第二次进入时不会重建所有页面，只重新创建首页（`mainPages[0]` 被替换），避免“登出再登录”后页面状态丢失。
-- **登出**：`MainWindow::logout()` 写审计日志、`appContext.logout()`、清空登录输入框、`pages->setCurrentIndex(0)`；再次登录时重新按角色设置导航与页面会话。
-- **导航**：12 个导航项（首页、我的图书馆、图书目录、图书管理、分类管理、借阅管理、读者管理、馆员管理、统计看板、系统设置、公告管理、操作日志）。读者只看到“我的图书馆”而非“借阅管理”；`登录` 后按角色隐藏无权限项。
-
----
+- 单机启动时，连接、迁移、设置加载或首次读取版本失败，窗口会收到失败结果，后台线程不会启动。
+- 单机版的 `DatabaseRevisionWatcher` 在独立线程中运行，退出前由 `main()` 停止并等待线程结束。
+- 网络版登录后由 `ClientStartup.cpp` 的定时器发起版本查询。会话过期时重建登录窗口，其他网络错误会延长下一次轮询间隔。
+- 重点对照 `MainWindow::syncRemoteChanges` 和[版本刷新表](./architecture.md#46-多客户端版本同步)，看同一个界面如何处理两种来源的版本号。
 
 ## 5. 业务学习路线
 
 ### 5.1 路线总览
 
-```mermaid
-flowchart LR
-    S0["0 跑起来<br/>README / CMake / sql"] --> S1["1 公共与领域<br/>common/* domain/*"]
-    S1 --> S2["2 启动装配<br/>main.cpp / ApplicationServices"]
-    S2 --> S3["3 登录授权<br/>AuthApplicationService / LoginPage / login()"]
-    S3 --> S4["4 图书分类<br/>BookApplicationService / BookPage / KindPage"]
-    S4 --> S5["5 借阅预约<br/>LoanApplicationService / BorrowPage"]
-    S5 --> S6["6 用户账号<br/>UserApplicationService / MySqlUserRepository"]
-    S6 --> S7["7 统计运营<br/>Statistics / Settings / Notice / Audit / Dashboard / Notification"]
-    S7 --> S8["8 同步与一致性<br/>DataRevisions / DatabaseRevisionWatcher / 事务"]
-    S8 --> S9["9 测试与扩展<br/>tests/support / collaboration"]
-```
+第 0～3 站跑通程序并理解装配与身份。第 4～7 站可按图书、借阅、账号或运营选读。第 8～9 站用同步机制和回归测试验证理解。
 
 ### 5.2 分站阅读
 
@@ -895,9 +312,9 @@ flowchart LR
 
 要搞清楚的事：
 
-- 项目依赖 Qt（Core / Widgets / Sql / Test）与 MySQL，C++17；
-- 数据库名 `library_mvp`，连接参数由首次运行向导采集并保存在用户配置目录（`database.ini`），无配置时兼容 `LIBRARY_DB_*` 环境变量；
-- 有 13 个测试目标，默认使用内存仓储，不需要 MySQL 也能跑。
+- 项目依赖 Qt（Core / Widgets / Sql / Network / Test / LinguistTools）与 MySQL，C++17；
+- 网络版按[联调指南](./network.md)启动，客户端只填服务地址。单机版默认库名 `library_mvp`，连接参数由首次运行向导采集并保存在用户配置目录（`database.ini`），无配置时兼容 `LIBRARY_DB_*` 环境变量；
+- 默认 13 个测试无需 MySQL。另有可选的真实连接测试和独立网络集成脚本。
 
 ```powershell
 cmake -S . -B build
@@ -918,13 +335,13 @@ ctest --test-dir build --output-on-failure
 
 #### 第 2 站：启动与装配（约 30 分钟）
 
-读：`src/main.cpp` → `src/infrastructure/ApplicationServices.h/.cpp` → `MySqlConnection.*` → `MigrationManager.*` → `DatabaseRevisionWatcher.*`；再对照第 4 节的启动图。
+网络版先读第 1.10 节中的入口。单机版读 `src/main.cpp` → `src/infrastructure/ApplicationServices.h/.cpp` → `MySqlConnection.*` → `MigrationManager.*` → `DatabaseRevisionWatcher.*`；再对照第 4 节的启动图。
 
 要搞清楚的事：
 
 - `ApplicationServices` 的成员初始化顺序：先仓储、再服务，谁依赖谁；
 - `initialize()` 的三步：开连接 → 迁移 → 重载设置；
-- 为什么 `main()` 拿到 `ServiceRegistry` 而不是 `ApplicationServices`；
+- 为什么 `main()` 向窗口传入 `ServiceRegistry`；
 - 启动失败时哪些行为会退化（无同步线程、无法登录）。
 
 #### 第 3 站：登录与授权（约 30 分钟）
@@ -952,7 +369,7 @@ ctest --test-dir build --output-on-failure
 
 #### 第 5 站：借阅与预约（约 60 分钟）
 
-读：`src/application/LoanApplicationService.h/.cpp` → `ports` 中的 `ILoanRepository`/`IReservationRepository` → `MySqlLoanRepository.*` → `BorrowPage.*` → `tests/team2_circulation/`。
+读：`src/application/LoanApplicationService.h/.cpp` → `ports` 中的 `ILoanRepository`/`IReservationRepository` → `MySqlLoanRepository.*` → `borrowpage.*` → `tests/team2_circulation/`。
 
 这是业务规则最密集的一站，建议分两遍：
 
@@ -978,8 +395,8 @@ ctest --test-dir build --output-on-failure
 
 - 系统设置如何反向影响借阅（`IInformationService` 注入 `LoanApplicationService`）；
 - `DashboardSnapshot` / `NotificationSnapshot` 为什么在应用层组装而不是在页面拼；
-- 统计员能看什么、不能看什么；
-- 操作日志的写入触发点（`MainWindow::audit()`、借阅页 `auditRequested`）。
+- 馆员与管理员可查看统计，读者不能访问统计接口；
+- 操作日志的写入触发点（单机版查看 `MainWindow::audit()`，网络版查看 `Api.cpp`）。
 
 #### 第 8 站：多端同步与一致性（约 30 分钟）
 
@@ -989,7 +406,7 @@ ctest --test-dir build --output-on-failure
 
 - 四个版本号分别代表什么；哪些写操作递增哪个版本；
 - 接收端如何避免“版本没变也刷新”；
-- 为什么用独立线程与独立连接轮询；
+- 单机版为什么用独立线程与独立连接轮询，网络版如何在 `ClientStartup.cpp` 中处理超时和失效会话；
 - 事务里如何防止并发写冲突（锁版本、`expected` 版本比对）。
 
 #### 第 9 站：测试与扩展（约 30 分钟）
@@ -1008,11 +425,11 @@ ctest --test-dir build --output-on-failure
 |---|---|---|
 | 改登录流程 | `AuthApplicationService.cpp`、`mainwindow_auth.cpp` | `MySqlAuthenticationRepository.cpp`、`loginpage.cpp` |
 | 给图书加字段 | `domain/Book.h`、`MySqlBookRepository.cpp`、`BookApplicationService.cpp` | `BookPage` / `BooksPage` / `BookDetailPage`、`sql/library_mvp.sql`、`MigrationManager.cpp` |
-| 改借阅规则 | `LoanApplicationService.cpp` 的 `borrowBook` / `returnBook` / `renewBook` | `MySqlLoanRepository.cpp`、`BorrowPage.cpp`、`team2_circulation/` |
-| 改页面样式 | 对应 `pages/*.cpp`、`mainwindow.cpp` 样式表 | `presentationstyle.h`、`mainwindow_ui.h` |
+| 改借阅规则 | `LoanApplicationService.cpp` 的 `borrowBook` / `returnBook` / `renewBook` | `MySqlLoanRepository.cpp`、`borrowpage.cpp`、`team2_circulation/` |
+| 改页面样式 | 对应 `pages/*.cpp`、`style/*.qss` | `styleloader.cpp`、`styletokens.h` |
 | 改数据库结构 | `sql/library_mvp.sql`、`MigrationManager.cpp` | 对应 `MySql*Repository.cpp`、`docs/database.md` |
 | 加一个应用服务 | `application/ports/Repositories.h`、`application/ApplicationServices.h`、`application/contracts/PresentationContracts.h` | `infrastructure/ApplicationServices.cpp`、`RemoteServiceRegistry.*`、`ServiceRegistry`、`MainWindow` |
-| 排查数据不刷新 | `mainwindow.cpp` 的 `refreshLoadedData` / `syncRemoteChanges` | `DatabaseRevisionWatcher.cpp`、`DataRevisions` |
+| 排查数据不刷新 | `mainwindow.cpp` 的 `refreshLoadedData` / `syncRemoteChanges` | `DatabaseRevisionWatcher.cpp`、`ClientStartup.cpp`、`GET /revisions` |
 | 修某条业务规则 | 对应 `*ApplicationService.cpp` | 它依赖的端口、以及对应 `tests/` 用例 |
 
 ### 5.4 读源码的三个方法
@@ -1023,7 +440,7 @@ ctest --test-dir build --output-on-failure
 
 ### 5.5 自测练习（可选）
 
-1. 不看代码，说出 `MainWindow::login()` 里做了哪 6 件事；
+1. 比较 `MainWindow::login()` 的本地和远程分支，说明服务端怎样确认用户身份；
 2. 找到“读者只能给自己借书”是在哪一层、哪个函数强制执行的；
 3. 找出“借书成功后库存减 1”发生在哪条 SQL 语句里，以及它如何与事务/版本号配合；
 4. 给 `BookQuery` 增加一个 `author` 筛选条件，需要改哪些文件？（提示：端口签名、仓储 SQL、页面控件、测试）
@@ -1034,13 +451,13 @@ ctest --test-dir build --output-on-failure
 | 术语 | 含义 |
 |---|---|
 | `Session` | 一次登录的会话：用户编号、账号、显示名、角色 |
-| `WorkerRole` | 读者 / 馆员 / 管理员 / 统计员 |
+| `WorkerRole` | 读者 / 馆员 / 管理员 |
 | `Book` / `Kind` | 图书 / 分类（`books`、`kinds` 表） |
 | `Loan` / `Reservation` | 借阅记录 / 预约（`loans`、`reservations` 表） |
 | `Reader` / `Worker` | 读者 / 馆员账号（共享 `users` 表） |
 | `OperationResult` | 写操作结果，带错误码 |
 | `QueryResult<T>` | 读操作结果，带 `items`、`totalItems`、分页信息 |
 | `I*Repository` | 仓储端口，应用层调用、基础设施实现 |
-| `ServiceRegistry` | 10 个 `I*Facade` 服务契约的引用集合，由组合根注入主窗口，本地装配与远程装配共用 |
+| `ServiceRegistry` | 10 个 `I*Facade` 引用和可选的 `IRemoteSession` 指针，由组合根注入主窗口，本地装配与远程装配共用 |
 | `data_revisions` | 四个数据域的版本号表，用于多客户端同步 |
 | `InMemoryStore` | 测试用内存仓储，实现全部端口 |

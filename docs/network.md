@@ -10,6 +10,14 @@
 | LibraryClient.exe | 读者、馆员和管理员使用的网络客户端。无需安装 MySQL 或配置数据库密码 |
 | Books Management System.exe | 开发和兼容入口。默认直连数据库，传入 `--mode remote` 可切到网络模式 |
 
+本机联调时，两端可以省略启动参数。服务端仍需数据库凭据，客户端首次运行需确认地址。
+
+| 配置 | 默认值或读取顺序 |
+|---|---|
+| 服务端监听 | `--host 127.0.0.1 --port 8080`，仅本机可访问 |
+| 服务端数据库 | 主机 `127.0.0.1`、端口 `3306`、库名 `library_mvp`。用户名和密码必填 |
+| 客户端地址 | `--server` 优先，其次 `LIBRARY_SERVER_URL`。都未提供时弹窗，预填上次确认的地址，首次为 `http://127.0.0.1:8080` |
+
 局域网访问路径为 **Qt 客户端 → HTTP → LibraryServer → MySQL**。无需域名、证书或反向代理。HTTP 会明文传输账号密码、会话令牌和业务数据，请仅在可信内网使用，不要将服务暴露到公网。
 
 ## 2. 启动服务端
@@ -92,3 +100,20 @@ python tests/network/integration.py build/network
 集成测试需要 Python 3.9+、mysqld、mysql、mysqladmin 和 Qt QMYSQL 驱动。脚本在构建目录创建临时 MySQL 实例、随机端口和测试账号，运行服务端、Qt 离屏窗口和第二个客户端，再关闭测试进程并清理临时库。它不会连接个人配置中的数据库。默认 CTest 不连接 MySQL。
 
 打包脚本从 Qt bin 目录复制 MySQL 8 和 OpenSSL 3 运行库，也可通过 -MysqlBin 指定对应目录。输出为 build/packages/LibraryClient.zip 和 LibraryServer.zip。请使用干净的打包目录，避免混入个人文件。
+
+
+## 7. 在 Qt Creator 中联调
+
+1. 打开仓库根目录的 [CMakeLists.txt](../CMakeLists.txt)，选择安装完整 Qt 组件的 Desktop Kit，例如 Qt 6.12.0 MinGW 64-bit。选择 Debug 或 Release，运行 CMake，先构建 `LibraryServer` 和 `LibraryClient`。
+2. 在「项目 → 运行」中切换可执行目标，按下表配置。两端使用同一套 Kit 和构建配置，示例在本机运行。
+
+| 运行目标 | 命令行参数 | 运行环境 |
+|---|---|---|
+| `LibraryServer` | `--host 127.0.0.1 --port 8080` | 第 2 节的 `LIBRARY_DB_*` 环境变量。确认所选 Kit 有匹配的 QMYSQL 驱动和运行库 |
+| `LibraryClient` | `--server http://127.0.0.1:8080` | 只需服务地址，无需数据库凭据 |
+| `BooksManagementSystem` | 留空进入单机版，传入与 Client 相同的参数可联调网络版 | 单机版使用本地连接向导 |
+
+3. 先运行 `LibraryServer`。在 PowerShell 中执行 `Invoke-RestMethod http://127.0.0.1:8080/api/v1/health`，确认 `data` 为 `ready`。保持服务进程运行，切换运行目标为 `LibraryClient`，启动后登录。
+4. 如果启动客户端时自动构建导致服务端退出，检查 Qt Creator 的「构建和运行 → 常规 → 构建前停止应用程序」设置，也可以从终端单独运行服务端。若已有服务占用 8080，可复用已确认的实例，或将两端参数和健康检查端口一起改成 8081。
+
+数据库密码只提供给服务端。避免把真实密码写入项目文件、共享运行配置或截图。如需避免在 IDE 中保存密码，可用第 2 节的 PowerShell 命令启动构建目录里的服务端，在 Qt Creator 中调试客户端。

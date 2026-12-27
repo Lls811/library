@@ -5,7 +5,7 @@
 ## 当前能力
 
 - **读者**：浏览图书目录与详情；查看个人借阅、预约和阅读历史；为本人办理借阅、预约、取消等操作。
-- **馆员**：负责日常业务：管理图书与分类、处理借阅/归还/预约、管理读者，并可查看统计看板。
+- **馆员**：管理图书、分类和读者，查看借阅与预约记录、发送到期提醒并查看统计看板。
 - **管理员**：负责系统管理：管理馆员账号、系统设置、公告、操作日志和统计；不再管理图书、分类、读者或借阅业务，也不能管理其他管理员账号。
 - **初始超级管理员**：首次安装时自动创建，`isSuperAdmin` 标记归为管理员类别，唯一额外职责是管理管理员账号（新增/编辑/启停/重置密码），不能被降级或停用。
 - **多客户端协同**：通过 MySQL 事务、数据版本号和轮询刷新，保证共享数据一致并提示远端变化。
@@ -39,19 +39,22 @@ ctest --test-dir build --output-on-failure
 
 ## 架构概览
 
-系统按 `common / domain / application / infrastructure / presentation` 分层，构建目标为 `library_domain` → `library_application` → `library_infrastructure`，`library_core` 作为测试和可执行目标的聚合入口。
+[总体架构图](./docs/architecture.md#2-总体架构图) · [高清 PNG](./docs/architecture.png) · [CMake 依赖](./docs/architecture.md#31-构建依赖图)
+
+`LibraryClient` 与 `BooksManagementSystem` 共用 Qt 界面。网络版通过 HTTP 调用 `LibraryServer`，单机版在桌面进程内调用应用服务。两种模式使用同一套领域模型、仓储接口和 MySQL 实现。
 
 - **表现层**：`MainWindow` 负责导航、页面编排和事件转发；页面负责渲染交互，不写 SQL、不承载业务规则，只依赖应用层的服务契约接口。
-- **应用层**：10 个应用服务统一编排用例、强制 `Session` 授权、返回 `OperationResult` / `QueryResult<T>`，并生成首页、通知、借阅概览等读模型；`application/contracts/PresentationContracts.h` 定义表现层可见的 `I*Facade` 服务契约，`ServiceRegistry` 只暴露这些接口。
-- **基础设施层**：MySQL 连接、迁移、事务、仓储实现、`ApplicationServices` 组合根，以及 `remote/RemoteServiceRegistry` HTTP 客户端；`main.cpp` 负责装配并启动版本轮询线程。
+- **应用层**：10 个应用服务统一编排用例、强制 `Session` 授权、返回 `OperationResult` / `QueryResult<T>`，并生成首页、通知、借阅概览等读模型；`application/contracts/PresentationContracts.h` 定义表现层可见的 `I*Facade` 服务契约，`ServiceRegistry` 保存这些接口的引用和可选的远程会话接口。
+- **基础设施层**：MySQL 连接、迁移、事务、仓储实现、`ApplicationServices` 组合根，以及 `remote/RemoteServiceRegistry` HTTP 客户端；单机版启动数据库轮询线程，网络版客户端通过定时器异步查询版本。
 - **领域与公共层**：领域模型、密码安全策略、错误码、分页、查询结果、会话和数据版本 DTO。
 
-完整分层图、组件图、时序图和层间约束见 [项目架构说明](./docs/architecture.md)。
+完整分层图、借阅时序和层间约束见 [项目架构说明](./docs/architecture.md)。
 
 ## 文档索引
 
 | 文档 | 内容 |
 |---|---|
+| [网络版部署与联调](./docs/network.md) | 启动参数与默认值、Qt Creator 配置、API、测试和打包 |
 | [项目架构说明](./docs/architecture.md) | **架构主文档**：总体架构图、构建依赖图、分层职责、授权/查询/事务/同步机制、架构边界与新增功能检查清单 |
 | [数据库与持久化说明](./docs/database.md) | MySQL 初始化与连接、表职责与 ER 图、启动迁移、事务并发、多客户端刷新、数据库验证 |
 | [业务模块说明](./docs/modules.md) | 图书/借阅/用户/统计等模块的页面、服务、仓储、业务规则和测试清单 |
@@ -64,13 +67,13 @@ ctest --test-dir build --output-on-failure
 
 ```text
 src/
-├── main.cpp                 # 组合根入口：初始化数据库、注入 ServiceRegistry、管理同步线程
+├── main.cpp                 # 单机入口，传入 --server 或 --mode remote 可切换到网络版
 ├── common/                  # ErrorCode、OperationResult、QueryResult、Pagination、Session、DataRevisions
 ├── domain/                  # Book、Loan、User 模型与 AccountSecurity
 ├── application/             # 应用服务、授权端口、ServiceRegistry、contracts(PresentationContracts/ServiceContracts)/dto/ports
 ├── infrastructure/          # 组合根、MySQL 连接/迁移/事务/版本、MySql*Repository、remote HTTP 代理
-├── network/                  # JSON 编解码和客户端启动、版本轮询
-├── server/                   # HTTP 路由、身份验证、会话和审计
+├── network/                 # client_main.cpp、客户端启动、JSON 编解码和版本轮询
+├── server/                  # HTTP 路由、身份验证、会话和审计
 └── presentation/            # MainWindow、Pages、Widgets、Style
 ```
 

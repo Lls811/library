@@ -66,7 +66,7 @@ flowchart TB
     Registry -.->|"暴露服务契约"| Services
     Remote -.->|"实现同一组契约"| Registry
 
-    Remote -->|"HTTPS + JSON"| API["LibraryServer"]
+    Remote -->|"HTTP + JSON"| API["LibraryServer"]
     API -->|"服务端身份校验"| Services
     Services -->|"授权检查"| AuthPort
     Services -->|"读写端口"| Ports

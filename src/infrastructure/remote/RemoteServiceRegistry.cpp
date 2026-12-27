@@ -54,8 +54,7 @@ bool RemoteServiceRegistry::validEndpoint(const QString &endpoint)
     const QUrl url(endpoint, QUrl::StrictMode);
     if (!url.isValid() || url.host().isEmpty() || url.hasQuery() || url.hasFragment()
         || !url.userInfo().isEmpty()) return false;
-    return url.scheme() == "https" || (url.scheme() == "http" &&
-        (url.host() == "127.0.0.1" || url.host() == "localhost" || url.host() == "::1"));
+    return url.scheme() == "http" || url.scheme() == "https";
 }
 
 void RemoteServiceRegistry::send(QString route, QJsonObject params, QObject *context,

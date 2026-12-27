@@ -6,11 +6,11 @@
 
 | 程序 | 用法 |
 |---|---|
-| LibraryServer.exe | 在数据库所在电脑或内网应用服务器上启动。只监听 127.0.0.1，默认端口 8080 |
+| LibraryServer.exe | 在数据库所在电脑或内网应用服务器上启动。默认监听 127.0.0.1:8080，使用 `--host` 指定内网 IPv4 地址 |
 | LibraryClient.exe | 读者、馆员和管理员使用的网络客户端。无需安装 MySQL 或配置数据库密码 |
 | Books Management System.exe | 开发和兼容入口。默认直连数据库，传入 `--mode remote` 可切到网络模式 |
 
-局域网访问路径为 **Qt 客户端 → HTTPS 反向代理 → 本机 LibraryServer → MySQL**。先在服务端电脑上完成本机联调，再配置跨电脑访问。
+局域网访问路径为 **Qt 客户端 → HTTP → LibraryServer → MySQL**。无需域名、证书或反向代理。HTTP 会明文传输账号密码、会话令牌和业务数据，请仅在可信内网使用，不要将服务暴露到公网。
 
 ## 2. 启动服务端
 
@@ -25,7 +25,8 @@ $env:LIBRARY_DB_USER = "library_app"
 $credential = Get-Credential -UserName $env:LIBRARY_DB_USER -Message "MySQL"
 $env:LIBRARY_DB_PASSWORD = $credential.GetNetworkCredential().Password
 try {
-    .\LibraryServer.exe --port 8080
+    # 请替换为服务端电脑的实际内网 IPv4 地址。仅在本机使用时填 127.0.0.1。
+    .\LibraryServer.exe --host 192.168.1.100 --port 8080
 } finally {
     Remove-Item Env:LIBRARY_DB_PASSWORD
 }
@@ -34,7 +35,7 @@ try {
 3. 保持进程运行。在另一个终端执行健康检查，返回 `ok = True`、`data = ready` 表示可连接数据库。
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8080/api/v1/health
+Invoke-RestMethod http://192.168.1.100:8080/api/v1/health
 ```
 
 服务端仅读取进程环境变量，不读取原桌面客户端的 database.ini。若提示缺少 QMYSQL，检查 sqldrivers/qsqlmysql.dll、libmysql.dll、OpenSSL 和 Microsoft Visual C++ x64 运行库。数据库只需允许应用服务器连接。完成切换后收回旧客户端直连数据库的权限并轮换旧凭据。
@@ -44,29 +45,21 @@ Invoke-RestMethod http://127.0.0.1:8080/api/v1/health
 解压整个客户端目录，运行 LibraryClient.exe，输入服务器根地址。也可通过命令行或环境变量 `LIBRARY_SERVER_URL` 指定，命令行优先。地址不含 /api/v1。
 
 ```powershell
-.\LibraryClient.exe --server http://127.0.0.1:8080
+.\LibraryClient.exe --server http://192.168.1.100:8080
 ```
 
 登录使用图书系统个人账号。首次安装的超级管理员必须及时修改默认密码。对其他电脑开放服务前，处理演示账号、默认密码和不再使用的账号。令牌仅保存在进程内，注销、密码修改、账号停用或服务端重启后需要重新登录。
 
-## 4. 其他电脑通过 HTTPS 访问
+## 4. 检查局域网连接
 
-在服务端电脑上配置 HTTPS 反向代理。可用已有的 HTTPS 网关，或单独安装 Caddy 并参考随服务端提供的 Caddyfile.example。把示例域名换成其他电脑能解析到服务器的内网域名。若修改了服务端端口，同步修改反向代理的目标端口。
-
-```powershell
-caddy run --config .\Caddyfile.example --adapter caddyfile
-```
-
-示例使用 Caddy 内部证书颁发机构。将经过核实的根证书通过组织的证书管理流程分发到客户端信任库，私钥只留在服务器。也可使用机构签发的受信任证书。仅向授权网络开放 HTTPS 端口。客户端必须保留证书和主机名验证。生产部署还应在网关限制流量、请求大小和访问来源，并配置日志、数据库备份及恢复演练。安装包不包含 MySQL、Caddy 或证书。
-
-```powershell
-Invoke-RestMethod https://library.example.internal/api/v1/health
-.\LibraryClient.exe --server https://library.example.internal
-```
+1. 在服务端电脑运行 `ipconfig`，确认与客户端同一内网的网卡地址。上面的服务端、健康检查和客户端示例应使用同一个地址和端口。`LIBRARY_DB_HOST` 单独指定 MySQL 所在主机。
+2. 在客户端电脑执行第 2 节的健康检查。若连接失败，检查监听地址和防火墙是否允许受信任的客户端访问服务端 TCP 8080 端口。无需向客户端开放 MySQL 端口。
+3. 如果客户端曾保存 HTTPS 地址，请将连接框中的地址改为 `http://服务器内网地址:8080`。显式填写的 HTTPS 地址仍按原协议访问，不会在证书校验失败时自动重试 HTTP。
+4. 省略 `--host` 时只能使用本机地址 `http://127.0.0.1:8080`。需要同时监听所有 IPv4 网卡时可指定 `--host 0.0.0.0`，并用防火墙限制来源。客户端始终填写实际服务器地址。
 
 ## 5. 通信和权限
 
-所有路径使用 /api/v1 前缀。请求体和响应使用 UTF-8 JSON。登录成功后携带 `Authorization: Bearer <token>`。服务端从会话恢复身份，按请求检查账号状态、角色和凭据是否变化。会话有效期两小时。失败登录按账号和直连来源限流，代理后的客户端共享代理地址。
+所有路径使用 /api/v1 前缀。请求体和响应使用 UTF-8 JSON。登录成功后携带 `Authorization: Bearer <token>`。服务端从会话恢复身份，按请求检查账号状态、角色和凭据是否变化。会话有效期两小时。失败登录按账号和直连来源限流。
 
 | 用途 | 路径示例 |
 |---|---|

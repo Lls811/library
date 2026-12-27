@@ -16,20 +16,22 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = Path(sys.argv[1]).resolve()
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Exercise a non-default HTTP bind without exposing the test accounts to the LAN.
+API_HOST = "127.0.0.2"
 
 
-def port():
+def port(host="127.0.0.1"):
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+        sock.bind((host, 0))
         return sock.getsockname()[1]
 
 
-def wait_for(proc, number):
+def wait_for(proc, number, host="127.0.0.1"):
     for _ in range(200):
         if proc.poll() is not None:
             raise RuntimeError(f"Startup failure: {proc.args[0]}")
         try:
-            with socket.create_connection(("127.0.0.1", number), timeout=0.2):
+            with socket.create_connection((host, number), timeout=0.2):
                 return
         except OSError:
             time.sleep(0.1)
@@ -44,7 +46,7 @@ def run_tests(api_port):
             headers["Authorization"] = "Bearer " + token
         if key:
             headers["Idempotency-Key"] = key
-        conn = http.client.HTTPConnection("127.0.0.1", api_port, timeout=20)
+        conn = http.client.HTTPConnection(API_HOST, api_port, timeout=20)
         conn.request(method, "/api/v1" + path, None if data is None else json.dumps(data), headers)
         response = conn.getresponse()
         raw = response.read()
@@ -82,7 +84,7 @@ def run_tests(api_port):
     call("GET /notifications", reader)
     subprocess.run([str(BUILD / "network_test"), "remoteUi"],
                    env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
-                            LIBRARY_DISPOSABLE_TEST_URL=f"http://127.0.0.1:{api_port}"),
+                            LIBRARY_DISPOSABLE_TEST_URL=f"http://{API_HOST}:{api_port}"),
                    check=True, timeout=90, creationflags=FLAGS)
     book = call("GET /books/1003", staff)
     book["total"] = 1
@@ -147,7 +149,7 @@ def main():
                            input=(ROOT / "sql/library_mvp.sql").read_bytes(), env=env,
                            check=True, creationflags=FLAGS)
             init.unlink(missing_ok=True)
-            api_port = port()
+            api_port = port(API_HOST)
             db_env = dict(os.environ, LIBRARY_DB_HOST="127.0.0.1", LIBRARY_DB_PORT=str(db_port),
                           LIBRARY_DB_NAME="library_mvp", LIBRARY_DB_USER="root", LIBRARY_DB_PASSWORD=password)
             executable = BUILD / "LibraryServer"
@@ -161,10 +163,10 @@ def main():
                 db_env["PATH"] = os.path.join(os.environ["SystemRoot"], "System32")
                 assert not (home / "LibraryClient" / "Qt6Sql.dll").exists()
                 assert not (home / "LibraryClient" / "libmysql.dll").exists()
-            server = subprocess.Popen([str(executable), "--port", str(api_port)],
+            server = subprocess.Popen([str(executable), "--host", API_HOST, "--port", str(api_port)],
                                       env=db_env, creationflags=FLAGS)
             try:
-                wait_for(server, api_port)
+                wait_for(server, api_port, API_HOST)
                 run_tests(api_port)
             finally:
                 server.terminate()

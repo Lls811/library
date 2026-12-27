@@ -19,13 +19,13 @@ int runRemoteClient(QApplication &app)
         QSettings config;
         bool accepted;
         address = QInputDialog::getText(nullptr, "连接图书管理服务器",
-                    "服务器地址（局域网使用 HTTPS）", QLineEdit::Normal,
+                    "服务器地址，例如 http://192.168.1.100:8080\nHTTP 明文传输，请仅在可信内网使用。", QLineEdit::Normal,
                     config.value("serverUrl", "http://127.0.0.1:8080").toString(), &accepted).trimmed();
         if (!accepted) return 0;
         if (RemoteServiceRegistry::validEndpoint(address)) config.setValue("serverUrl", address);
     }
     if (!RemoteServiceRegistry::validEndpoint(address)) {
-        QMessageBox::warning(nullptr, "服务器地址无效", "请使用 HTTPS 地址。本机调试可用 http://127.0.0.1:8080。");
+        QMessageBox::warning(nullptr, "服务器地址无效", "请输入完整的服务器地址，例如 http://192.168.1.100:8080。");
         return 2;
     }
 

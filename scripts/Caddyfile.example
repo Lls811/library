@@ -1,5 +1,0 @@
-# Replace with the internal DNS name of this server. Trust the internal CA on each client.
-library.example.internal {
-    tls internal
-    reverse_proxy 127.0.0.1:8080
-}

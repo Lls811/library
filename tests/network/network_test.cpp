@@ -17,7 +17,11 @@ private slots:
     {
         QVERIFY(RemoteServiceRegistry::validEndpoint("https://library.example.com"));
         QVERIFY(RemoteServiceRegistry::validEndpoint("http://127.0.0.1:8080"));
-        QVERIFY(!RemoteServiceRegistry::validEndpoint("http://192.168.0.10:8080"));
+        QVERIFY(RemoteServiceRegistry::validEndpoint("http://192.168.0.10:8080"));
+        QVERIFY(RemoteServiceRegistry::validEndpoint("http://library.local:8080"));
+        QVERIFY(!RemoteServiceRegistry::validEndpoint("http://user:password@server"));
+        QVERIFY(!RemoteServiceRegistry::validEndpoint("http://server?token=x"));
+        QVERIFY(!RemoteServiceRegistry::validEndpoint("http://server#fragment"));
         QVERIFY(!RemoteServiceRegistry::validEndpoint("https://user:password@server"));
         QVERIFY(!RemoteServiceRegistry::validEndpoint("file:///database.ini"));
     }
@@ -57,7 +61,7 @@ private slots:
     {
         const auto url = qEnvironmentVariable("LIBRARY_DISPOSABLE_TEST_URL");
         if (url.isEmpty()) QSKIP("Explicit disposable database required");
-        QVERIFY(url.startsWith("http://127.0.0.1:"));
+        QVERIFY(url.startsWith("http://127.0.0.2:") || url.startsWith("http://127.0.0.1:"));
         Q_INIT_RESOURCE(style);
         RemoteServiceRegistry client(url);
         MainWindow window(client.registry(), OperationResult::success(), {}, {});

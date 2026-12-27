@@ -3,6 +3,7 @@
 #include "infrastructure/ApplicationServices.h"
 #include <QCoreApplication>
 #include <QCommandLineParser>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QDebug>
 
@@ -13,11 +14,19 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     QCommandLineParser parser;
     parser.addHelpOption();
-    parser.addOption({"port", "Loopback HTTP port (use a TLS reverse proxy for LAN access).", "port", "8080"});
+    parser.addOption({"host", "HTTP listen IPv4 address. For LAN use the server's private IP.", "address", "127.0.0.1"});
+    parser.addOption({"port", "HTTP listen port.", "port", "8080"});
     parser.process(app);
+    const QHostAddress address(parser.value("host"));
     bool ok;
     const auto port = parser.value("port").toUShort(&ok);
-    if (!ok || !port) return 2;
+    if (address.protocol() != QAbstractSocket::IPv4Protocol || !ok || !port) {
+        qCritical() << "Expected --host <IPv4> and --port <1-65535>.";
+        return 2;
+    }
+    const auto host = address.toString();
+    if (!address.isLoopback())
+        qWarning() << "Plain HTTP sends credentials and tokens unencrypted. Use a trusted LAN only.";
     // Never use a desktop user's saved database configuration on the server.
     qputenv("LIBRARY_DB_SOURCE", "env");
     {
@@ -83,10 +92,10 @@ int main(int argc, char **argv)
     server.Post(paths, handle);
     server.Put(paths, handle);
     server.Delete(paths, handle);
-    if (!server.bind_to_port("127.0.0.1", port)) {
-        qCritical() << "Cannot bind to port" << port;
+    if (!server.bind_to_port(host.toStdString(), port)) {
+        qCritical() << "Cannot bind HTTP server to" << host << "port" << port;
         return 1;
     }
-    qInfo().noquote() << QString("LibraryServer listening on http://127.0.0.1:%1/api/v1").arg(port);
+    qInfo().noquote() << QString("LibraryServer listening on http://%1:%2/api/v1").arg(host).arg(port);
     return server.listen_after_bind() ? 0 : 1;
 }

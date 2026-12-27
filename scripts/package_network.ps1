@@ -26,7 +26,6 @@ foreach ($name in "LibraryClient", "LibraryServer") {
             Copy-Item -LiteralPath (Join-Path $MysqlBin $file) -Destination $out
         }
         Copy-Item -LiteralPath "$PSScriptRoot\..\third_party\httplib\LICENSE" -Destination (Join-Path $out "httplib-LICENSE.txt")
-        Copy-Item -LiteralPath "$PSScriptRoot\Caddyfile.example" -Destination $out
     }
     Copy-Item -LiteralPath "$PSScriptRoot\..\docs\network.md" -Destination $out
     Compress-Archive -LiteralPath $out -DestinationPath (Join-Path $Destination "$name.zip") -Force

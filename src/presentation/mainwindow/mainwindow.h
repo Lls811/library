@@ -95,6 +95,8 @@ private:
     void showBorrowPage();
     void borrowFromDetail(int bookId);
     void reserveFromDetail(int bookId);
+    void showBookLoans(int bookId);
+    void editBookFromDetail(int bookId);
     void sendDueReminder();
     void error(const QString &message);
     void audit(const QString &action, const QString &detail = {});

@@ -185,7 +185,7 @@ void DashboardPage::buildUi()
     if (session.role != Library::WorkerRole::Reader) {
         addAction(QStringLiteral("查看统计"), false,
                   [this] { emit statisticsRequested(); });
-        addAction(QStringLiteral("办理借阅"), false,
+        addAction(QStringLiteral("借阅管理"), false,
                   [this] { emit circulationManagementRequested(); });
         addAction(QStringLiteral("新增图书"), true,
                   [this] { emit bookManagementRequested(); });

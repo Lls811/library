@@ -50,6 +50,7 @@
 ### 3.3 页面与测试
 
 - `BorrowPage` 在读者侧为“我的图书馆”（我的借阅 + 预约队列 + 阅读历史 + 个人四格概览），在馆员侧为“借阅管理”（借阅记录 + 预约队列）；馆员端不再有借阅历史页签、选择读者/选择图书与代办借还续借控件，改为「发送图书借阅到期提醒」按钮，由 `NoticeApplicationService::sendDueReminder` 汇总七天内到期/逾期借阅并发布公告。管理员不进入借阅办理页面。
+- **表现层按钮与权限一致性**：管理员登录后隐藏「数据总览」导航项并直接进入首个可见页（人员管理），不加载首页读模型；通知菜单的逾期/到期条目、图书抽屉的「图书管理」按钮均按角色过滤，首页快捷按钮文案与馆员职责一致（「借阅管理」）。`BookDetailPage::setActionRole` 按登录角色切换操作区：读者显示「办理借阅 / 无库存时预约」，馆员显示「查看书本借阅情况 / 编辑图书」（分别跳到借阅管理页按图书编号筛选、图书管理页直接打开该图书编辑表单），管理员不显示业务按钮。`team1_books_test` 与 `team2_borrow_page_test` 覆盖上述按钮可见性、跳转信号与筛选。
 - 主要文件：`src/application/LoanApplicationService.*`、`src/infrastructure/repositories/MySqlLoanRepository.*`、`src/presentation/pages/borrowpage.*`。
 - 测试：`team2_circulation_test` 覆盖借还续借预约、库存/队列/规则、错误码与权限；`team2_borrow_page_test` 覆盖借阅视图、筛选、概览和成功/失败信号。
 

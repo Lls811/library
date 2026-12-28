@@ -446,6 +446,31 @@ private slots:
         QVERIFY(table->columnWidth(5) >= 140);
     }
 
+    void showBookLoansFiltersLibrarianLoanTable()
+    {
+        PageEnv env;
+        BorrowPage page(env.service);
+        page.setSession(makeSession(Library::WorkerRole::Librarian, 10000));
+
+        auto *search = page.findChild<QLineEdit *>(QStringLiteral("searchEdit"));
+        auto *table = page.findChild<QTableWidget *>(QStringLiteral("loanTable"));
+        QVERIFY(search && table);
+        QCOMPARE(table->rowCount(), 2);
+
+        page.showBookLoans(1001);
+        QCOMPARE(search->text(), QStringLiteral("1001"));
+        QCOMPARE(table->rowCount(), 2);
+
+        page.showBookLoans(1002);
+        QCOMPARE(search->text(), QStringLiteral("1002"));
+        QCOMPARE(table->rowCount(), 0);
+
+        // 读者视图不提供按图书编号查看全部借阅情况。
+        page.setSession(makeSession(Library::WorkerRole::Reader, 1));
+        page.showBookLoans(1001);
+        QCOMPARE(search->text(), QStringLiteral("1002"));
+    }
+
 };
 
 QTEST_MAIN(BorrowPageTest)

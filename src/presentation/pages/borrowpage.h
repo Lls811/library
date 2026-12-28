@@ -39,6 +39,7 @@ public:
     OperationResult borrow(int readerId, int bookId);
     OperationResult reserve(int readerId, int bookId);
     void showLoans(int status = 0);
+    void showBookLoans(int bookId); //馆员端按图书编号查看该书的全部借阅情况
     // 桌面向导模式开启归还二次确认；单元测试构造页面时默认关闭，避免模态阻塞。
     void setRequireReturnConfirmation(bool enabled);
 

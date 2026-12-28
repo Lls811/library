@@ -37,6 +37,7 @@ public slots:
     void refresh();      //按当前筛选条件刷新表格
     void refreshKinds(); //分类变化后刷新筛选下拉框
     void focusBook(int bookId);
+    void editBookById(int bookId); //从图书详情页跳转并直接打开指定图书的编辑表单
 
 signals:
     void booksChanged();              //图书事务提交后刷新目录与统计页面

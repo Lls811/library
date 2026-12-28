@@ -84,3 +84,23 @@ void MainWindow::reserveFromDetail(int bookId)
         error(result.message);
     }
 }
+
+void MainWindow::showBookLoans(int bookId)
+{
+    const auto session = appContext.session();
+    if (!services.authService.canManageBooks(session) || !borrowPage || !navigation) {
+        return;
+    }
+    navigation->setCurrentRow(5);
+    borrowPage->showBookLoans(bookId);
+}
+
+void MainWindow::editBookFromDetail(int bookId)
+{
+    const auto session = appContext.session();
+    if (!services.authService.canManageBooks(session) || !bookManagementPage || !navigation) {
+        return;
+    }
+    navigation->setCurrentRow(3);
+    bookManagementPage->editBookById(bookId);
+}

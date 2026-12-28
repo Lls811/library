@@ -213,16 +213,21 @@ void MainWindow::showPage(int index)
 DashboardPage *MainWindow::createDashboardPage()
 {
     Library::DashboardSnapshot snapshot;
-    const auto loaded = services.dashboardService.load(appContext.session(), snapshot);
-    if (!loaded.ok) {
-        statusBar()->showMessage("首页数据加载失败：" + loaded.message, 10000);
+    const bool dashboardVisible = appContext.session().role != Library::WorkerRole::Administrator;
+    if (dashboardVisible) {
+        const auto loaded = services.dashboardService.load(appContext.session(), snapshot);
+        if (!loaded.ok) {
+            statusBar()->showMessage("首页数据加载失败：" + loaded.message, 10000);
+        }
     }
     auto *page = new DashboardPage(appContext.session(), snapshot);
     // 趋势图与最新借阅记录使用应用层借阅读模型，页面不写 SQL、不编造数据。
-    Library::Application::BorrowQuery loanQuery;
-    loanQuery.today = QDate::currentDate();
-    const auto loanViews = services.loanService.searchLoans(appContext.session(), loanQuery);
-    if (loanViews.ok) page->setLoanViews(loanViews.items);
+    if (dashboardVisible) {
+        Library::Application::BorrowQuery loanQuery;
+        loanQuery.today = QDate::currentDate();
+        const auto loanViews = services.loanService.searchLoans(appContext.session(), loanQuery);
+        if (loanViews.ok) page->setLoanViews(loanViews.items);
+    }
     connect(page, &DashboardPage::bookDrawerRequested, this, &MainWindow::showBookDrawer);
     connect(page, &DashboardPage::catalogRequested, this, [this](const QString &query) {
         catalogPage->setSearchQuery(query);
@@ -267,7 +272,8 @@ DashboardPage *MainWindow::createDashboardPage()
 
 void MainWindow::refreshDashboard()
 {
-    if (dashboardPage) {
+    // 管理员无数据总览页面，不加载首页读模型；通知徽标仍照常刷新。
+    if (dashboardPage && appContext.session().role != Library::WorkerRole::Administrator) {
         Library::DashboardSnapshot snapshot;
         const auto loaded = services.dashboardService.load(appContext.session(), snapshot);
         if (loaded.ok) {

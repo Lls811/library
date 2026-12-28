@@ -63,7 +63,8 @@ void MainWindow::completeLogin(const Library::OperationResult &authentication,
     if (navigation->width() >= 100) {
         navigation->item(1)->setText(libraryLabel);
     }
-    navigation->item(0)->setHidden(false);
+    // 管理员按权限只有人员管理、系统设置与统计等职责，不提供数据总览页面。
+    navigation->item(0)->setHidden(session.role == Library::WorkerRole::Administrator);
     navigation->item(1)->setHidden(session.role != Library::WorkerRole::Reader);
     navigation->item(2)->setHidden(false);
     navigation->item(3)->setHidden(!services.authService.canManageBooks(session));
@@ -75,9 +76,7 @@ void MainWindow::completeLogin(const Library::OperationResult &authentication,
     navigation->item(9)->setHidden(!services.authService.canManageWorkers(session));
     navigation->item(10)->setHidden(!services.authService.canManageWorkers(session));
     navigation->item(11)->setHidden(!services.authService.canManageWorkers(session));
-    const bool readerSession = session.role == Library::WorkerRole::Reader;
-    detailPage->setBorrowAllowed(
-        readerSession || services.authService.canManageBooks(session));
+    detailPage->setActionRole(session.role);
     bookManagementPage->setManagementEnabled(
         services.authService.canManageBooks(session));
     kindPage->setManagementEnabled(services.authService.canManageBooks(session));
@@ -96,8 +95,16 @@ void MainWindow::completeLogin(const Library::OperationResult &authentication,
     // 进入主界面后恢复管理端最小尺寸，登录界面的自由缩放不影响固定栅格布局。
     setMinimumSize(Library::Presentation::Tokens::MinWindowWidth,
                    Library::Presentation::Tokens::MinWindowHeight);
-    navigation->setCurrentRow(0);
-    mainContent->setCurrentIndex(0);
+    // 登录后进入首个可见导航页；管理员无数据总览时不会停留在隐藏页上。
+    int firstVisible = 0;
+    for (int i = 0; i < navigation->count(); ++i) {
+        if (!navigation->item(i)->isHidden()) {
+            firstVisible = i;
+            break;
+        }
+    }
+    navigation->setCurrentRow(firstVisible);
+    mainContent->setCurrentWidget(mainPages.at(firstVisible));
     pages->setCurrentIndex(1);
 }
 

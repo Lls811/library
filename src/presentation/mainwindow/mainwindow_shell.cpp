@@ -510,7 +510,9 @@ void MainWindow::buildToolbar(QVBoxLayout *rightLayout)
         }
 
         const bool individualLoans = session.role == Library::WorkerRole::Reader;
-        if (!snapshot.overdueLoans.isEmpty()) {
+        // 管理员无借阅管理页面，逾期/到期提醒不显示可点击动作，只保留公告。
+        const bool showLoanReminders = session.role != Library::WorkerRole::Administrator;
+        if (showLoanReminders && !snapshot.overdueLoans.isEmpty()) {
             if (individualLoans) {
                 for (const auto &reminder : snapshot.overdueLoans) {
                     auto *action = notificationMenu->addAction(
@@ -530,7 +532,7 @@ void MainWindow::buildToolbar(QVBoxLayout *rightLayout)
                 });
             }
         }
-        if (!snapshot.dueSoonLoans.isEmpty()) {
+        if (showLoanReminders && !snapshot.dueSoonLoans.isEmpty()) {
             if (individualLoans) {
                 for (const auto &reminder : snapshot.dueSoonLoans) {
                     auto *action = notificationMenu->addAction(
@@ -770,6 +772,10 @@ void MainWindow::buildMainPage()
             this, &MainWindow::borrowFromDetail);
     connect(detailPage, &Library::Presentation::BookDetailPage::reserveRequested,
             this, &MainWindow::reserveFromDetail);
+    connect(detailPage, &Library::Presentation::BookDetailPage::loanHistoryRequested,
+            this, &MainWindow::showBookLoans);
+    connect(detailPage, &Library::Presentation::BookDetailPage::editBookRequested,
+            this, &MainWindow::editBookFromDetail);
     connect(detailPage, &Library::Presentation::BookDetailPage::backRequested, this, [this] {
         const auto category = detailPage->returnCategory();
         if (!category.isEmpty()) catalogPage->setCategoryFilter(category);
@@ -1112,6 +1118,8 @@ void MainWindow::showBookDrawer(int bookId)
     catalogButton->setProperty("kind", QStringLiteral("ghost"));
     auto *manageButton = new QPushButton(QStringLiteral("图书管理"));
     manageButton->setProperty("kind", QStringLiteral("primary"));
+    // 无权管理图书的角色（如管理员、读者）不显示该入口，避免跳到隐藏页面。
+    manageButton->setVisible(services.authService.canManageBooks(appContext.session()));
     footer->addStretch(1);
     footer->addWidget(catalogButton);
     footer->addWidget(manageButton);

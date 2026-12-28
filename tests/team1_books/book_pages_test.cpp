@@ -190,6 +190,50 @@ private slots:
         QVERIFY(borrow->isEnabled());
     }
 
+    void detailActionsMatchRolePermissions()
+    {
+        Book book{5, QStringLiteral("软件工程"), QStringLiteral("张海藩"),
+                  QStringLiteral("计算机"), 3, 2};
+        Library::Presentation::BookDetailPage page({book});
+        QVERIFY(page.showBook(5));
+
+        auto *borrow = page.findChild<QPushButton *>(QStringLiteral("primaryButton"));
+        auto *reserve = page.findChild<QPushButton *>(QStringLiteral("reserveButton"));
+        auto *history = page.findChild<QPushButton *>(QStringLiteral("loanHistoryButton"));
+        auto *edit = page.findChild<QPushButton *>(QStringLiteral("editBookButton"));
+        QVERIFY(borrow && reserve && history && edit);
+        QCOMPARE(history->text(), QStringLiteral("查看书本借阅情况"));
+        QCOMPARE(edit->text(), QStringLiteral("编辑图书"));
+
+        // 读者：办理借阅可用，馆员操作按钮不出现。
+        QVERIFY(!borrow->isHidden());
+        QVERIFY(borrow->isEnabled());
+        QVERIFY(history->isHidden());
+        QVERIFY(edit->isHidden());
+
+        // 馆员：不出现办理借阅/预约，改为查看借阅情况与编辑图书并发出跳转信号。
+        page.setActionRole(Library::WorkerRole::Librarian);
+        QVERIFY(borrow->isHidden());
+        QVERIFY(reserve->isHidden());
+        QVERIFY(!history->isHidden());
+        QVERIFY(!edit->isHidden());
+        QSignalSpy historySpy(&page, &Library::Presentation::BookDetailPage::loanHistoryRequested);
+        QSignalSpy editSpy(&page, &Library::Presentation::BookDetailPage::editBookRequested);
+        history->click();
+        edit->click();
+        QCOMPARE(historySpy.count(), 1);
+        QCOMPARE(historySpy.takeFirst().at(0).toInt(), 5);
+        QCOMPARE(editSpy.count(), 1);
+        QCOMPARE(editSpy.takeFirst().at(0).toInt(), 5);
+
+        // 管理员：无图书管理/借阅管理权限，不显示业务操作按钮。
+        page.setActionRole(Library::WorkerRole::Administrator);
+        QVERIFY(borrow->isHidden());
+        QVERIFY(reserve->isHidden());
+        QVERIFY(history->isHidden());
+        QVERIFY(edit->isHidden());
+    }
+
     void coverBytesFromDatabaseRenderInBookDetails()
     {
         QImage image(40, 60, QImage::Format_RGB32);

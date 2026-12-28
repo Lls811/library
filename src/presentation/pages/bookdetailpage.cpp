@@ -102,12 +102,20 @@ BookDetailPage::BookDetailPage(const QList<Book> &bookList, QWidget *parent)
     reserveButton = new QPushButton(QStringLiteral("无库存时预约"));
     reserveButton->setObjectName(QStringLiteral("reserveButton"));
     reserveButton->setProperty("kind", QStringLiteral("secondary"));
+    loanHistoryButton = new QPushButton(QStringLiteral("查看书本借阅情况"));
+    loanHistoryButton->setObjectName(QStringLiteral("loanHistoryButton"));
+    loanHistoryButton->setProperty("kind", QStringLiteral("secondary"));
+    editBookButton = new QPushButton(QStringLiteral("编辑图书"));
+    editBookButton->setObjectName(QStringLiteral("editBookButton"));
+    editBookButton->setProperty("kind", QStringLiteral("primary"));
     operationLayout->addWidget(operationTitle);
     availabilityBadge = new StatusBadge(StatusBadge::Tone::Ok, QStringLiteral("可借"));
     operationLayout->addWidget(availabilityBadge, 0, Qt::AlignLeft);
     operationLayout->addWidget(availabilityLabel);
     operationLayout->addWidget(borrowButton);
     operationLayout->addWidget(reserveButton);
+    operationLayout->addWidget(loanHistoryButton);
+    operationLayout->addWidget(editBookButton);
     operationLayout->addStretch();
     content->addWidget(operations);
     root->addLayout(content, 1);
@@ -120,6 +128,16 @@ BookDetailPage::BookDetailPage(const QList<Book> &bookList, QWidget *parent)
     connect(reserveButton, &QPushButton::clicked, this, [this] {
         if (currentBookId > 0) {
             emit reserveRequested(currentBookId);
+        }
+    });
+    connect(loanHistoryButton, &QPushButton::clicked, this, [this] {
+        if (currentBookId > 0) {
+            emit loanHistoryRequested(currentBookId);
+        }
+    });
+    connect(editBookButton, &QPushButton::clicked, this, [this] {
+        if (currentBookId > 0) {
+            emit editBookRequested(currentBookId);
         }
     });
     connect(authorBooksButton, &QPushButton::clicked, this, [this] {
@@ -185,10 +203,8 @@ bool BookDetailPage::showBook(int bookId)
                 .arg(book.available)
                 .arg(book.available > 0 ? QStringLiteral("可借")
                                         : QStringLiteral("已借出")));
-        reserveButton->setVisible(book.available <= 0);
         descriptionLabel->setText(displayValue(book.description));
-        borrowButton->setEnabled(book.available > 0 && borrowAllowed);
-        reserveButton->setEnabled(book.available <= 0 && borrowAllowed);
+        applyActionVisibility();
         return true;
     }
     currentBookId = 0;
@@ -205,18 +221,45 @@ bool BookDetailPage::showBook(int bookId)
         availabilityBadge->setStatus(StatusBadge::Tone::Gray, QStringLiteral("未知"));
     }
     descriptionLabel->setText(QStringLiteral("图书可能已被移除或数据已更新。"));
-    borrowButton->setEnabled(false);
-    reserveButton->setEnabled(false);
-    reserveButton->setVisible(false);
+    applyActionVisibility();
     return false;
+}
+
+void BookDetailPage::applyActionVisibility()
+{
+    const WorkerRole effective = roleModeConfigured ? actionRole : WorkerRole::Reader;
+    const bool readerMode = effective == WorkerRole::Reader;
+    const bool managerMode = effective == WorkerRole::Librarian;
+    const bool hasBook = currentBookId > 0;
+    bool available = false;
+    for (const auto &book : books) {
+        if (book.id == currentBookId && !book.archived) {
+            available = book.available > 0;
+            break;
+        }
+    }
+
+    borrowButton->setVisible(readerMode);
+    borrowButton->setEnabled(hasBook && available && borrowAllowed);
+    reserveButton->setVisible(readerMode && hasBook && !available && borrowAllowed);
+    reserveButton->setEnabled(hasBook && !available && borrowAllowed);
+    loanHistoryButton->setVisible(managerMode && hasBook);
+    loanHistoryButton->setEnabled(managerMode && hasBook);
+    editBookButton->setVisible(managerMode && hasBook);
+    editBookButton->setEnabled(managerMode && hasBook);
 }
 
 void BookDetailPage::setBorrowAllowed(bool allowed)
 {
     borrowAllowed = allowed;
-    if (currentBookId > 0) {
-        showBook(currentBookId);
-    }
+    applyActionVisibility();
+}
+
+void BookDetailPage::setActionRole(Library::WorkerRole role)
+{
+    actionRole = role;
+    roleModeConfigured = true;
+    applyActionVisibility();
 }
 
 void BookDetailPage::setReturnCategory(const QString &category)

@@ -292,6 +292,32 @@ void BookPage::focusBook(int bookId)
     }
 }
 
+void BookPage::editBookById(int bookId)
+{
+    if (!managementEnabled || bookId <= 0) return;
+    const bool searchBlocked = searchEdit->blockSignals(true);
+    const bool kindBlocked = kindFilter->blockSignals(true);
+    const bool availableBlocked = availableOnly->blockSignals(true);
+    const bool archivedBlocked = showArchived->blockSignals(true);
+    searchEdit->clear();
+    kindFilter->setCurrentIndex(0);
+    availableOnly->setChecked(false);
+    showArchived->setChecked(false);
+    searchEdit->blockSignals(searchBlocked);
+    kindFilter->blockSignals(kindBlocked);
+    availableOnly->blockSignals(availableBlocked);
+    showArchived->blockSignals(archivedBlocked);
+
+    refresh();
+    focusBook(bookId);
+    if (selectedBookId() != bookId) {
+        QMessageBox::information(this, QStringLiteral("编辑图书"),
+                                 QStringLiteral("未找到该图书，可能已被移除。"));
+        return;
+    }
+    editBook();
+}
+
 void BookPage::applyFilter()
 {
     refresh();

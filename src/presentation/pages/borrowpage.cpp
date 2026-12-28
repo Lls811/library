@@ -379,6 +379,17 @@ void BorrowPage::refresh()
     updateActionState();
 }
 
+void BorrowPage::showBookLoans(int bookId)
+{
+    if (bookId <= 0 || readerMode()) return;
+    tabs->setCurrentIndex(0);
+    const bool blocked = statusFilter->blockSignals(true);
+    statusFilter->setCurrentIndex(0);
+    statusFilter->blockSignals(blocked);
+    searchEdit->setText(QString::number(bookId));
+    refresh();
+}
+
 void BorrowPage::showLoans(int status)
 {
     tabs->setCurrentIndex(0);
